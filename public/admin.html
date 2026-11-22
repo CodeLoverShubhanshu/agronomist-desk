@@ -36,6 +36,7 @@ h1,h2,h3{font-family:var(--display);margin:0;color:var(--deep)}
 .seg{display:flex;gap:2px;background:#E9EFEC;border-radius:10px;padding:3px}
 .seg button{border:0;background:transparent;padding:6px 12px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;border-radius:8px}
 .seg button[aria-pressed="true"]{background:#fff;color:var(--deep);box-shadow:0 1px 2px rgba(20,35,28,.12)}.seg button:focus-visible{outline:2px solid var(--green)}
+.seg .perd{display:flex;align-items:center;border-radius:8px;padding:0 4px}.seg .perd input{border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;color:var(--muted);padding:4px;cursor:pointer}.seg .perd.on{background:#fff;box-shadow:0 1px 2px rgba(20,35,28,.12)}.seg .perd.on input{color:var(--deep)}
 .usecard.warm{border-color:#F0CFA5}.usecard.hot{border-color:#F2C6C8;background:#FFFAFA}
 .use-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.use-top h2{margin:0;font-size:17px}.use-msg{margin:6px 0 12px;font-size:14px}
 .use-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
@@ -136,8 +137,8 @@ async function api(path, opt = {}) {
 /* ---------- state ---------- */
 let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
 const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
-const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
-const perLabel = () => ({today: 'today', '7': 'last 7 days', '30': 'last 30 days', all: 'all time'})[PER];
+const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; if (PER.startsWith('d:')) return d === PER.slice(2); return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
+const perLabel = () => PER.startsWith('d:') ? 'on ' + new Date(PER.slice(2) + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : ({today: 'today', '7': 'last 7 days', '30': 'last 30 days', all: 'all time'})[PER];
 const AGS = () => (DATA ? DATA.agronomists : []);
 const agById = id => AGS().find(a => String(a.id) === String(id));
 const pick = () => AGS().filter(a => !AG || String(a.id) === AG);
@@ -167,7 +168,7 @@ function stats(a) {
 }
 
 /* ---------- shared bits ---------- */
-function perSeg() { return `<div class="seg" role="group" aria-label="Period">${[['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']].map(([k, l]) => `<button type="button" data-per="${k}" aria-pressed="${PER === k}">${l}</button>`).join('')}</div>` }
+function perSeg() { return `<div class="seg" role="group" aria-label="Period">${[['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']].map(([k, l]) => `<button type="button" data-per="${k}" aria-pressed="${PER === k}">${l}</button>`).join('')}<label class="perd${PER.startsWith('d:') ? ' on' : ''}" title="Pick a date"><input type="date" id="perd" aria-label="Pick a date" max="${TODAY}" value="${PER.startsWith('d:') ? PER.slice(2) : ''}"></label></div>` }
 function agSel() { return `<select id="agf" aria-label="Agronomist"><option value="">All agronomists</option>${AGS().map(a => `<option value="${a.id}"${String(a.id) === AG ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` }
 function filters(extra = '', csv = '') { return `<div class="filters">${agSel()}<input type="search" id="q" placeholder="Search farmer, phone, product…" value="${esc(Q)}">${extra}<span class="sp"></span>${csv ? `<button class="btn ghost" type="button" data-csv="${csv}">Download CSV</button>` : ''}</div>` }
 function head(t, p) { return `<div class="head"><div><h1>${t}</h1><p>${p}</p></div>${perSeg()}</div>` }
@@ -478,7 +479,7 @@ document.addEventListener('submit', async e => {
   } catch (x) { MSG = ['hot', esc(x.message)]; render() }
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
-document.addEventListener('change', e => { if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } });
+document.addEventListener('change', e => { if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
