@@ -1806,7 +1806,7 @@ function seedTodayList() {
   F.filter(f => !f.pop.ok && !f.uploaded && !f.lens).forEach(f => add(f, f.pop.nocrop ? 'Crop has no POP: log the call' : 'Fill crop details: ' + f.pop.missing.join(', '), 'med'));
   F.filter(f => f.b && !f.ended).forEach(f => { const top = recs(f).now.filter(x => x.tier === 1 && sold(x.product)); if (top.length) add(f, 'Must-do now: ' + top.slice(0, 2).map(x => x.product).join(', '), top.some(x => x.problem) ? 'high' : 'low') });
   S.uploads.unshift({id: 'U0', name: "Today's call list", seeded: true, at: TODAY + 'T08:30:00', rows, farmers: [], counts: {mine: rows.length, lens: 0, new: 0, skip: 0}});
-  S.seeded = true; save();
+  S.seeded = true; if (!window.__BOOT.readOnly) save(); /* admin read-only view: built on screen only, not a change by the admin (would block uploading a list) */
 }
 function fupForm(x) {
   if (!OPEN_FORM || OPEN_FORM.id !== x.id) return '';
