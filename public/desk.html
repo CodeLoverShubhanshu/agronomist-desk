@@ -1541,13 +1541,13 @@ function checkReminders() {
   if (window.__BOOT && window.__BOOT.readOnly) return;
   const L = dueReminders(), fresh = L.filter(x => !REM.some(r => r.id === x.id));
   REM = L; renderReminders();
-  if (fresh.length) { try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) fresh.forEach(x => { const nf = new Notification('Callback now: ' + FM[x.f].short, {body: x.time + ' · ' + (x.why || 'Call back') + ' · ' + FM[x.f].phone, tag: 'gd-' + x.id}); nf.onclick = () => { window.focus(); nf.close() } }) } catch (e) {} }
+  if (fresh.length) { try { if ('Notification' in window && Notification.permission === 'granted' && document.hidden) fresh.forEach(x => { const nf = new Notification('Callback now: ' + FM[x.f].short, {body: x.time + ' · ' + (x.why || 'Call back') + ' · ' + maskPh(FM[x.f].phone), tag: 'gd-' + x.id}); nf.onclick = () => { window.focus(); nf.close() } }) } catch (e) {} }
 }
 function renderReminders() {
   let el = $('rem'); if (!el) { el = document.createElement('div'); el.id = 'rem'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-live', 'assertive'); document.body.appendChild(el) }
   el.hidden = !REM.length; if (!REM.length) { el.innerHTML = ''; return }
   el.innerHTML = `<div class="remh"><span class="remb" aria-hidden="true"></span><b>Callback reminder${REM.length > 1 ? 's · ' + REM.length : ''}</b></div>
-   ${REM.slice(0, 4).map(x => { const f = FM[x.f]; return `<div class="remr"><div><b>${esc(f.short)}</b> <span class="num">${esc(f.phone)}</span><div class="rm">${esc(x.due === TODAY ? x.time : fmt(x.due) + ', ' + x.time)} · ${esc(x.why || 'Call back')}</div></div>
+   ${REM.slice(0, 4).map(x => { const f = FM[x.f]; return `<div class="remr"><div><b>${esc(f.short)}</b> <span class="num">${esc(maskPh(f.phone))}</span><div class="rm">${esc(x.due === TODAY ? x.time : fmt(x.due) + ', ' + x.time)} · ${esc(x.why || 'Call back')}</div></div>
      <div class="acts"><button class="btn sm" type="button" data-act="remcall" data-k="${esc(x.id)}">Call now</button><button class="btn ghost sm" type="button" data-act="remsnooze" data-k="${esc(x.id)}">In 10 min</button><button class="btn ghost sm" type="button" data-act="remoff" data-k="${esc(x.id)}">Dismiss</button></div></div>` }).join('')}`;
 }
 setInterval(checkReminders, 30000); setTimeout(checkReminders, 1500);
@@ -1636,7 +1636,7 @@ function goBack() { const r = RET || {view: 'farmers', y: 0}; RET = null; VIEW =
 function openCall(id) {
   if (CALLING && CALLING !== id && FM[CALLING]) { toast('Complete the call with ' + FM[CALLING].short + ' first'); id = CALLING }
   const f = FM[id]; if (!f) return; const fresh = CALLING !== id; QSEL = id; CALLING = id; QK = null; if (fresh) startCallTimer(id);
-  if (fresh) { try { navigator.clipboard.writeText(f.phone).catch(() => {}) } catch (e) {} toast('On call with ' + f.short + ' · ' + f.phone + ' (number copied)') }
+  if (fresh) { try { navigator.clipboard.writeText(f.phone).catch(() => {}) } catch (e) {} toast('On call with ' + f.short + ' · ' + maskPh(f.phone) + ' (number copied)') }
   if (VIEW !== 'today' && VIEW !== 'farmer') RET = null;
   go('farmer', id, 'crop');
 }
@@ -1679,7 +1679,10 @@ function qShow(h, L, qrow) {
   return vis.map(qrow).join('') + `<tr class="qmore"><td colspan="8"><button type="button" class="qmb" data-act="qmore" data-k="${esc(key)}" aria-expanded="${open}">${open ? 'Show fewer' : 'See ' + (L.length - vis.length) + ' more'}${h && !open ? ' in ' + esc(h.split(' · ')[0]) : ''}</button></td></tr>`;
 }
 const CALLED = ['Product recommended', 'Ordered', 'Follow-up needed', 'Not interested'];
-function maskPh(p) { p = String(p || ''); return p.length >= 10 ? '+91 ' + p.slice(0, 2) + '••• ••' + p.slice(-3) : p }
+function adminV() { return !!(window.__BOOT && window.__BOOT.adminView) }
+/* full number only on the farmer profile, and never for the admin */
+function fullPh(p) { return adminV() ? maskPh(p) : String(p || '') }
+function maskPh(p) { const d = String(p || '').replace(/\D/g, ''); return d.length > 4 ? 'X'.repeat(d.length - 4) + d.slice(-4) : String(p || '') }
 /* the sample call day: before the shift starts (night, early morning) show the whole sample day so the demo is never empty */
 function demoHour() { const h = new Date().getHours(), sh = (OPS.ME && OPS.ME.shift) || [9, 18]; return h < sh[0] ? 23 : h }
 function todayCalls() {
@@ -1886,7 +1889,7 @@ function vToday() {
   let briefHtml = '<p class="empty">Nobody left to call today.</p>';
   if (sel) { const f = sel.f, b = brief4(sel);
     const calling = CALLING === f.id && sel.st !== 'done';
-    briefHtml = `<div class="cbh"><div><span class="lbl2 g">Call brief</span><h2 class="cbn">${esc(f.short)}</h2><span class="rm num">${esc(f.phone)} · ${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</span></div><span class="qs ${stCls(sel)}">${esc(sel.status)}</span></div>
+    briefHtml = `<div class="cbh"><div><span class="lbl2 g">Call brief</span><h2 class="cbn">${esc(f.short)}</h2><span class="rm num">${esc(maskPh(f.phone))} · ${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</span></div><span class="qs ${stCls(sel)}">${esc(sel.status)}</span></div>
      <div class="cbs"><div class="cbsl"><b>${esc(f.cropName)}${f.b ? ' · ' + esc(f.stageEn) : ''}</b><span class="rm num">${esc(b.dayLabel)}</span></div>${b.band.length ? `<div class="cbband">${b.band.map(k => `<i class="${k}"></i>`).join('')}</div>` : ''}</div>
      <div class="cbbox"><span class="lbl2">Why you are calling</span><span>${esc(sel.purpose)}</span><span class="rm">Last time: ${esc(b.lastNote)}</span></div>
      ${notesBox(sel.f.id, true)}
@@ -2053,7 +2056,7 @@ function renderFView() {
   const logs = logsOf(f.id).slice(0, 8), ords = allOrders().filter(o => o.f === f.id).sort((a, b) => b.date.localeCompare(a.date)), fu = fupOf(f.id), r = rating(f);
   const crops = f.cropList.map((c, i) => { const x = i === f.cropIdx ? f : null; return `<li><span class="sl">Crop ${i + 1}</span> <b>${esc(cropLbl(c))}</b>${c.sow ? ' · sown ' + fmt(c.sow) : ''}${c.acres ? ' · ' + c.acres + ' ac' : ''}${x && x.b ? ` · <span class="chip ok">Day ${x.b.stage.das != null && x.b.stage.das >= 0 ? x.b.stage.das : '–'} · ${esc(x.stageEn)}</span>` : ''}</li>` }).join('');
   el.innerHTML = `<div class="upin"><div class="uph"><div><span class="lbl2 g">Farmer profile · view only</span><h3>${esc(f.short)}</h3>
-     <div class="rm">${esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ') || 'Village not filled')}${locv(f.pin) ? ' · ' + esc(f.pin) : ''} · <span class="num">${esc(f.phone)}</span> · ${f.acres || 0} acres · rating ${r.sc} (${esc(r.band)})</div></div>
+     <div class="rm">${esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ') || 'Village not filled')}${locv(f.pin) ? ' · ' + esc(f.pin) : ''} · <span class="num">${esc(fullPh(f.phone))}</span>${f.phone && !adminV() ? ` <button class="lk small" data-copy="${esc(f.phone)}">Copy</button>` : ''} · ${f.acres || 0} acres · rating ${r.sc} (${esc(r.band)})</div></div>
      <div class="acts"><button class="btn ghost sm" type="button" data-act="fvopen" data-id="${f.id}">Open full profile</button><button class="btn ghost sm" type="button" data-act="fvclose">Close</button></div></div>
    <section class="osec"><h4>Crops</h4><ul class="fvl">${crops}</ul>${notesBox(f.id, true)}</section>
    <section class="osec"><h4>Calls and interactions <small class="rm">latest ${logs.length}</small></h4>${logs.length ? `<ul class="fvl">${logs.map(l => `<li><span class="num rm">${fmt(l.d)}${l.at ? ' ' + esc(l.at) : ''}</span> ${esc(l.ch)} · ${outHtml(l)}${l.topic ? ' · ' + esc(l.topic) : ''}${tsec(l) ? ` · <span class="tt">⏱ ${talk(tsec(l))}</span>` : ''}${l.note ? `<div>${esc(l.note)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="rm" style="margin:0">No calls logged yet.</p>'}</section>
@@ -2072,14 +2075,14 @@ function vFarmer() {
   const dup = OPS.DUP[f.id], fu = fupOf(f.id)[0];
   const body = FTAB === 'orders' ? tOrders(f, ords) : FTAB === 'cattle' ? tCattle(f, cat) : tCrop(f);
   const onCall = CALLING === f.id;
-  return `${onCall ? '' : `<button class="lk" data-act="back" style="margin-bottom:8px">← ${RET && RET.view === 'today' ? 'Back to call queue' : RET && RET.view === 'after' ? 'Back to After calls' : RET && RET.view === 'me' ? 'Back to My profile' : 'All farmers'}</button>`}${onCall ? `<div class="cbcall oncall"><span class="cbdot"></span><div><b>On call with ${esc(f.short)}</b><span class="num">${esc(f.phone)}</span></div>${CALL_T0 ? `<span class="ctm" title="Call time since you clicked Call">⏱ <b class="num" id="calltimer">${clock(Math.round((Date.now() - CALL_T0) / 1000))}</b></span>` : '<span class="ctm">Details saved · complete the call to finish</span>'}<button class="btn ghost sm" data-copy="${esc(f.phone)}">Copy number</button><button class="btn sm cbend" data-act="qcomplete">Complete call</button></div>` : ''}
+  return `${onCall ? '' : `<button class="lk" data-act="back" style="margin-bottom:8px">← ${RET && RET.view === 'today' ? 'Back to call queue' : RET && RET.view === 'after' ? 'Back to After calls' : RET && RET.view === 'me' ? 'Back to My profile' : 'All farmers'}</button>`}${onCall ? `<div class="cbcall oncall"><span class="cbdot"></span><div><b>On call with ${esc(f.short)}</b><span class="num">${esc(maskPh(f.phone))}</span></div>${CALL_T0 ? `<span class="ctm" title="Call time since you clicked Call">⏱ <b class="num" id="calltimer">${clock(Math.round((Date.now() - CALL_T0) / 1000))}</b></span>` : '<span class="ctm">Details saved · complete the call to finish</span>'}${adminV() ? '' : `<button class="btn ghost sm" data-copy="${esc(f.phone)}">Copy number</button>`}<button class="btn sm cbend" data-act="qcomplete">Complete call</button></div>` : ''}
   <section class="card"><div class="fhead"><div><div class="fnm">${NAMED === f.id ? `<form class="fnmf" id="fnmf"><input type="text" id="fnm-in" value="${esc(f.short)}" maxlength="60" aria-label="Farmer name" autocomplete="off"><button class="btn sm" type="submit">Save</button><button class="btn ghost sm" type="button" data-act="namecancel">Cancel</button></form>`
       : `<h2><button type="button" class="fnbtn" data-act="nameedit" title="Click to edit the farmer's name">${esc(f.short)}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.3a1 1 0 0 1 1.4 0l1 1a1 1 0 0 1 0 1.4L6 12.4 3 13l.6-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="sr">Edit name</span></button></h2>`}<div class="seg3 lang plang nohi" role="group" aria-label="Profile language"><button type="button" data-act="plang" data-k="en" aria-pressed="${PLANG !== 'hi'}">English</button><button type="button" data-act="plang" data-k="hi" aria-pressed="${PLANG === 'hi'}" lang="hi">हिंदी</button></div></div>
     ${LOCED === f.id ? `<form class="locf" id="locf"><label class="field"><span>Village</span><input type="text" id="loc-vil" value="${esc(locv(f.village))}" placeholder="Village / gaon" autocomplete="off"></label>
       <label class="field"><span>District</span><input type="text" id="loc-dist" value="${esc(locv(f.district))}" placeholder="District / zila" autocomplete="off"></label>
       <label class="field"><span>Pincode</span><input type="text" id="loc-pin" inputmode="numeric" maxlength="6" value="${esc(locv(f.pin))}" placeholder="6 digits"></label>
       <div class="acts"><button class="btn sm" type="submit">Save</button><button class="btn ghost sm" type="button" data-act="loccancel">Cancel</button></div></form>` : ''}
-    <div class="facts"><span>${locv(f.village) || locv(f.district) ? esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ')) : '<span class="muted">Village not filled</span>'}</span><span>Pincode ${locv(f.pin) ? `<b class="num">${esc(f.pin)}</b>` : '<span class="muted">not filled</span>'}${LOCED === f.id ? '' : ` <button class="lk small" type="button" data-act="locedit">${locv(f.village) && locv(f.district) && locv(f.pin) ? 'Edit' : 'Add'} location</button>`}</span><span><b class="num">${f.acres}</b> acres</span><span>Phone <b class="num">${esc(f.phone)}</b> <button class="lk small" data-copy="${esc(f.phone)}">Copy</button></span><span>BSO <b>${esc((OPS.BSOS.find(b => b.id === f.bso) || {}).name || '–')}</b></span></div>
+    <div class="facts"><span>${locv(f.village) || locv(f.district) ? esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ')) : '<span class="muted">Village not filled</span>'}</span><span>Pincode ${locv(f.pin) ? `<b class="num">${esc(f.pin)}</b>` : '<span class="muted">not filled</span>'}${LOCED === f.id ? '' : ` <button class="lk small" type="button" data-act="locedit">${locv(f.village) && locv(f.district) && locv(f.pin) ? 'Edit' : 'Add'} location</button>`}</span><span><b class="num">${f.acres}</b> acres</span><span>Phone <b class="num">${esc(fullPh(f.phone))}</b>${adminV() ? '' : ` <button class="lk small" data-copy="${esc(f.phone)}">Copy</button>`}</span><span>BSO <b>${esc((OPS.BSOS.find(b => b.id === f.bso) || {}).name || '–')}</b></span></div>
     ${cropSwitch(f)}
     ${notesBox(f.id)}
     <div class="chips" style="margin-top:6px">${f.lens ? chip('blue', 'Lens ID ' + f.id + ' · fetched from Lens') : f.uploaded ? chip('warm', 'New farmer from uploaded list') : f.sample ? SAMPLE : chip('ok', 'Lens ID ' + f.id)}${upOf(f.id).map(u => chip('upl', 'List: ' + u.name + ' · ' + fmt(u.at.slice(0, 10)))).join('')}${!f.pop.ok ? chip('solid', f.pop.nocrop ? 'No POP for this crop' : 'POP not filled') : ''}${(() => { const ok = histOf(f).filter(o => o.status !== 'Returned'); return ok.length ? chip('blue', ok.length + ' orders · ' + rupee(ok.reduce((t, o) => t + o.lines.reduce((u, l) => u + l.amt, 0), 0))) : chip('mute', 'No orders yet') })()}${(OPS.IVR[f.id] || []).map(x => chip('violet', 'IVR heard: ' + x)).join('')}${fu ? chip(fu.due < TODAY ? 'solid' : 'warm', 'Follow-up ' + relDue(fu.due)) : ''}</div>
@@ -3073,7 +3076,7 @@ function renderUpload() {
      ${(() => { const xc = UPL.xcols || [], srcs = [...new Set(R.map(r => (r.src || '').trim()).filter(Boolean))]; return xc.length ? `<p class="note sky" style="margin:0">Extra columns found: ${xc.map(k => ({future: 'Future crop', problem: 'Problem description', wxd: 'Weather damage', src: 'Source'})[k]).join(', ')}. They show on each farmer's profile and call brief.${srcs.length ? ' Source: <b>' + esc(srcs.join(', ')) + '</b>.' : ''}</p>` : '' })()}
      <div class="tw2 uptab"><table><thead><tr><th>Row</th><th>Farmer</th><th>Crop · stage (POP)</th><th>Reason</th>${(UPL.xcols || []).some(k => k !== 'src') ? '<th>From the call</th>' : ''}<th>Result</th></tr></thead><tbody>
      ${R.map(r => { const p = r.preview; return `<tr class="${r.type === 'skip' ? 'skip' : ''}"><td class="num rm">${r.line}</td>
-       <td><b>${esc(r.type === 'mine' ? r.f.short : r.type === 'lens' ? r.rec.name : r.name || '–')}</b><div class="rm num">${esc(r.phone || r.id || '')}${r.type === 'lens' ? ' · ' + esc(r.rec.id) : r.type === 'mine' && !r.f.sample ? ' · ' + esc(r.f.id) : ''}</div></td>
+       <td><b>${esc(r.type === 'mine' ? r.f.short : r.type === 'lens' ? r.rec.name : r.name || '–')}</b><div class="rm num">${esc(r.phone ? maskPh(r.phone) : r.id || '')}${r.type === 'lens' ? ' · ' + esc(r.rec.id) : r.type === 'mine' && !r.f.sample ? ' · ' + esc(r.f.id) : ''}</div></td>
        <td>${r.type === 'skip' || !p ? '<span class="rm">–</span>' : p.b ? `${esc(p.cropName)} · ${esc(p.stageEn)}<div class="rm">${p.b.stage.das != null && p.b.stage.das >= 0 ? 'Day ' + p.b.stage.das + ' · ' : ''}${esc(p.variety || '')}</div>` : `${esc(p.cropName)}<div>${chip('needpop', p.pop.nocrop ? 'No POP for this crop' : 'Fill crop details on the call')}</div>`}</td>
        <td>${esc(r.reason || '')}${r.pri === 'high' ? ' ' + chip('hot', 'High') : ''}</td>
        ${(UPL.xcols || []).some(k => k !== 'src') ? `<td class="upx">${r.problem ? `<div><b>Problem:</b> ${esc(r.problem)}</div>` : ''}${r.wxd ? `<div><b>Weather damage:</b> ${esc(r.wxd)}</div>` : ''}${r.future ? `<div><b>Future crop:</b> ${esc(r.future)}</div>` : ''}${r.problem || r.wxd || r.future ? '' : '<span class="rm">–</span>'}</td>` : ''}
@@ -3225,7 +3228,7 @@ function renderOutcome() {
   const why = reasons.length ? `<div class="form"><label class="field"><span>${o.kind === 'callback' ? 'Reason for callback' : 'Why undecided'}</span><select id="o-topic">${reasons.map(t => `<option${t === o.topic ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
      <label class="field wide"><span>What was discussed</span><textarea id="o-note" placeholder="What the farmer said">${esc(o.note)}</textarea></label></div>` : '';
   if (o.busy) { el.innerHTML = busyPanel(o, f); el.hidden = false; $('scrim').hidden = false; return }
-  el.innerHTML = `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(f.phone)}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>
+  el.innerHTML = `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(maskPh(f.phone))}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>
    <section class="osec"><h4>1 · Interaction</h4>
     <div class="okinds" role="radiogroup" aria-label="Outcome">${OKIND.map(([k, l, d]) => `<button type="button" role="radio" class="okind ${k}" data-act="okind" data-k="${k}" aria-checked="${o.kind === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>
     ${extra}${why}</section>
@@ -3284,7 +3287,7 @@ function busyPanel(o, f) {
   if (!o.bTime || !L.includes(o.bTime)) o.bTime = L.find(t => !taken.has(t)) || L[0];
   if (o.bNotify == null) o.bNotify = true;
   const when = (day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day));
-  return `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(f.phone)}</span><h3>Busy · call again later</h3></div><button class="btn ghost sm" data-act="obusyback">Back</button></div>
+  return `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(maskPh(f.phone))}</span><h3>Busy · call again later</h3></div><button class="btn ghost sm" data-act="obusyback">Back</button></div>
    <section class="osec"><h4>What happened</h4><div class="chips bwhy">${BUSY_WHY.map(w => `<button type="button" class="chipb" data-act="obwhy" data-k="${esc(w)}" aria-pressed="${o.bWhy === w}">${esc(w)}</button>`).join('')}</div></section>
    <section class="osec"><h4>Call again on</h4>
     <div class="bdays">${busyDays().map(d => `<button type="button" class="bt bd" data-act="obday" data-k="${d}" aria-pressed="${day === d}">${busyDayLbl(d)}<small>${wkd(d)} ${fmt(d)}</small></button>`).join('')}</div>

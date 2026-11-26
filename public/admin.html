@@ -172,7 +172,8 @@ function perSeg() { return `<div class="seg" role="group" aria-label="Period">${
 function agSel() { return `<select id="agf" aria-label="Agronomist"><option value="">All agronomists</option>${AGS().map(a => `<option value="${a.id}"${String(a.id) === AG ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</select>` }
 function filters(extra = '', csv = '') { return `<div class="filters">${agSel()}<input type="search" id="q" placeholder="Search farmer, phone, product…" value="${esc(Q)}">${extra}<span class="sp"></span>${csv ? `<button class="btn ghost" type="button" data-csv="${csv}">Download CSV</button>` : ''}</div>` }
 function head(t, p) { return `<div class="head"><div><h1>${t}</h1><p>${p}</p></div>${perSeg()}</div>` }
-const who = (n, ph) => `<div class="who"><b>${esc(n || 'Farmer')}</b><span class="num">${esc(ph || '')}</span></div>`;
+const maskPh = p => { const d = String(p || '').replace(/\D/g, ''); return d.length > 4 ? 'X'.repeat(d.length - 4) + d.slice(-4) : String(p || '') };
+const who = (n, ph) => `<div class="who"><b>${esc(n || 'Farmer')}</b><span class="num">${esc(maskPh(ph))}</span></div>`;
 /* only three call outcomes: Callback, Undecided, Order placed. Not reachable sits under Callback, Not interested under Undecided */
 const BUSYR = ['Busy, asked to call later', "Didn't pick up", 'Switched off / not reachable', 'Call cut / network issue'];
 const outMain = o => o === 'Not reachable' ? 'Callback' : o === 'Not interested' ? 'Undecided' : o === 'Ordered' ? 'Order placed' : o || '';
@@ -392,7 +393,7 @@ function vTeam() {
   ${MSG ? `<p class="note ${MSG[0]}" style="margin-top:12px">${MSG[1]}</p>` : ''}
   ${NEWU ? `<section class="card" style="margin-top:14px"><h2>New agronomist login</h2><p class="rm" style="margin:2px 0 10px">Share the username and password with the agronomist. They sign in at this same web address.</p>${userForm(null)}</section>` : ''}
   <div class="ucards" style="margin-top:14px">${A.map(u => { const a = agById(u.id), s = a ? stats(a) : null; return `<section class="card uc">
-    <div class="uch"><div style="display:flex;gap:12px;align-items:center"><span class="av">${initials(u.name)}</span><div><h3 style="font-size:17px">${esc(u.name)}</h3><div class="rm">${esc(u.username)} · ${esc(u.hub || '')}${u.phone ? ' · ' + esc(u.phone) : ''}</div></div></div>
+    <div class="uch"><div style="display:flex;gap:12px;align-items:center"><span class="av">${initials(u.name)}</span><div><h3 style="font-size:17px">${esc(u.name)}</h3><div class="rm">${esc(u.username)} · ${esc(u.hub || '')}${u.phone ? ' · ' + esc(maskPh(u.phone)) : ''}</div></div></div>
      ${u.active ? chip('ok', 'Active') : chip('hot', 'Switched off')}</div>
     <div class="rm">Created ${fmtD(u.created_at)} · last sign-in ${ago(u.last_login_at)}${s ? ` · ${s.farmers} farmers · ${s.callsToday} calls today` : ''}</div>
     ${EDIT === u.id ? userForm(u) : `<div class="acts"><button class="btn ghost" type="button" data-edit="${u.id}">Edit / reset password</button><a class="btn ghost" href="/desk?as=${u.id}">Open desk</a><a class="btn ghost" href="/desk?as=${u.id}&amp;upload=1">Upload call list</a>
