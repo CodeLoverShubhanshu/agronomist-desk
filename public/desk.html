@@ -1578,7 +1578,7 @@ function oprio(o, fl) { let p = 0; if (o.urgent) p += 100; p += fl.filter(x => x
 
 /* ================= order history ================= */
 const KIND = {fungicide: 'Fungicide', insecticide: 'Insecticide', herbicide: 'Herbicide', nutrition: 'Nutrition', biostimulant: 'Biostimulant', trap: 'Trap', adjuvant: 'Adjuvant', bactericide: 'Bactericide'};
-const kindOf = p => /seed|paddy(?!.*pretila)/i.test(p) ? 'Seed' : /cattle|animal|mineral/i.test(p) ? 'Cattle' : KIND[(PR[p] || {}).t] || 'Other';
+const kindOf = p => /seed|paddy(?!.*pretila)/i.test(p) ? 'Seed' : /cattle|animal|mineral|pashu|calcium|doodh|dairy|shakti sagar/i.test(p) ? 'Cattle' : KIND[(PR[p] || {}).t] || 'Other';
 function histOf(f) {
   const past = (OPS.HIST[f.id] || []).map(o => Object.assign({src: 'lens'}, o));
   const sys = allOrders().filter(o => o.f === f.id && !OPEN.includes(o.status)).map(o => ({id: o.id, date: o.delivered || o.date, status: o.status, note: o.note, src: 'desk',
@@ -1959,9 +1959,10 @@ function fieldAlerts() {
   return out.slice(0, 3);
 }
 /* ================= Farmers list ================= */
-/* Active farmer = at least 1 crop with a POP plan, or at least 1 cow / buffalo on record */
+/* Active farmer = at least 1 crop with a POP plan, or at least 1 cow / buffalo / goat on record */
 function hasField(f) { return (f.cropList || []).some(c => { try { return !!(c && c.crop && ENG.resolveCrop(c.crop)) } catch (e) { return false } }) }
-function cattleCount(f) { const L = [...(OPS.CATTLE[f.id] || []), ...(S.cattle[f.id] || [])], c = L[L.length - 1]; return c ? (+c.cow || 0) + (+c.buf || 0) : 0 }
+function cattleCount(f) { const c = lastCattle(f); return c ? (+c.cow || 0) + (+c.buf || 0) + (+c.goat || 0) : 0 }
+function lastCattle(f) { const L = [...(OPS.CATTLE[f.id] || []), ...(S.cattle[f.id] || [])]; return L[L.length - 1] || null }
 function farmType(f) { const a = hasField(f), b = cattleCount(f) > 0; return a && b ? 'Field and cattle' : a ? 'Field' : b ? 'Cattle' : '' }
 function vFarmers() {
   const dists = [...new Set(F.map(f => f.place.district))].sort(), crops = [...new Set(F.map(f => f.cropName))].sort();
@@ -2423,13 +2424,31 @@ function orderRow(o, all, inFarmer) {
 }
 function tCattle(f, cat) {
   const last = cat[cat.length - 1], open = OPEN_FORM && OPEN_FORM.kind === 'cattle';
-  return `${last ? `<div class="facts" style="margin-bottom:10px"><span>Cows <b class="num">${last.cow}</b></span><span>Buffaloes <b class="num">${last.buf}</b></span><span>Breed <b>${esc(last.breed)}</b></span><span>Milk <b class="num">${last.milk} L/day</b></span><span class="muted">as of ${fmt(last.d)}</span></div>` : '<p class="note">No cattle recorded for this farmer yet. Add it when you learn they keep animals; it helps the next person who calls.</p>'}
-  ${cat.length ? `<ul class="tl" style="margin-top:6px">${cat.slice().reverse().map(c => `<li><div class="when">${fmt(c.d)} · ${esc(c.by)}</div><div>${esc(c.issue)}</div><div class="chips">${chip('soil', c.cow + ' cow · ' + c.buf + ' buffalo')}${chip('mute', c.milk + ' L/day')}${(c.bought || []).map(b => chip('blue', b)).join('')}</div></li>`).join('')}</ul>` : ''}
+  return `${last ? `<div class="facts" style="margin-bottom:10px"><span>Cows <b class="num">${last.cow}</b></span><span>Buffaloes <b class="num">${last.buf}</b></span><span>Goats <b class="num">${last.goat || 0}</b></span><span>Breed <b>${esc(last.breed)}</b></span><span>Milk <b class="num">${last.milk} L/day</b></span><span class="muted">as of ${fmt(last.d)}</span></div>` : '<p class="note">No cattle recorded for this farmer yet. Add it when you learn they keep animals; it helps the next person who calls.</p>'}
+  ${cat.length ? `<ul class="tl" style="margin-top:6px">${cat.slice().reverse().map(c => `<li><div class="when">${fmt(c.d)} · ${esc(c.by)}</div><div>${esc(c.issue)}</div><div class="chips">${chip('soil', c.cow + ' cow · ' + c.buf + ' buffalo' + (c.goat ? ' · ' + c.goat + ' goat' : ''))}${chip('mute', c.milk + ' L/day')}${(c.bought || []).map(b => chip('blue', b)).join('')}</div></li>`).join('')}</ul>` : ''}
   ${open ? `<div class="inline"><div class="form">
-    <label class="field"><span>Cows</span><input type="number" id="ca-cow" min="0" value="${last ? last.cow : 0}"></label><label class="field"><span>Buffaloes</span><input type="number" id="ca-buf" min="0" value="${last ? last.buf : 0}"></label>
+    <label class="field"><span>Cows</span><input type="number" id="ca-cow" min="0" value="${last ? last.cow : 0}"></label><label class="field"><span>Buffaloes</span><input type="number" id="ca-buf" min="0" value="${last ? last.buf : 0}"></label><label class="field"><span>Goats</span><input type="number" id="ca-goat" min="0" value="${last ? last.goat || 0 : 0}"></label>
     <label class="field"><span>Breed</span><input type="text" id="ca-breed" value="${esc(last ? last.breed : '')}"></label><label class="field"><span>Milk (L/day)</span><input type="number" id="ca-milk" min="0" value="${last ? last.milk : 0}"></label>
     <label class="field wide"><span>Health issue or advice given</span><textarea id="ca-issue"></textarea></label><label class="field wide"><span>Products bought (comma separated)</span><input type="text" id="ca-bought"></label></div>
-    <div class="acts" style="margin-top:8px"><button class="btn sm" data-act="casave" data-id="${f.id}">Save entry</button><button class="btn ghost sm" data-act="cancel">Cancel</button></div></div>` : `<button class="btn ghost sm" data-act="caopen" style="margin-top:8px">Add cattle entry</button>`}`;
+    <div class="acts" style="margin-top:8px"><button class="btn sm" data-act="casave" data-id="${f.id}">Save entry</button><button class="btn ghost sm" data-act="cancel">Cancel</button></div></div>` : `<button class="btn ghost sm" data-act="caopen" style="margin-top:8px">Add cattle entry</button>`}
+  ${(() => { const R = cattleRecs(f).filter(x => x.rec); return R.length ? `<section class="blk" style="margin-top:14px"><div class="blkh"><h3>Recommended cattle products</h3>${chip('soil', R.length + '')}</div>
+    <ul class="tl">${R.map(x => `<li><div><b>${esc(x.c.n)}</b></div><div class="rm">${esc(x.why.join(' · '))}</div></li>`).join('')}</ul>
+    <button class="btn sm" data-act="dcattle" style="margin-top:6px">Open cattle products</button></section>` : '' })()}`;
+}
+/* ================= cattle products: only Cattle Care (cattle_feed) items from the catalog =================
+   Picked from the latest cattle entry: animals kept, milk per day and the health issue written on the entry. */
+function cattleRecs(f) {
+  const c = lastCattle(f) || {}, cows = (+c.cow || 0) + (+c.buf || 0), goats = +c.goat || 0, milk = +c.milk || 0, iss = String(c.issue || '').toLowerCase();
+  const has = re => re.test(iss), any = cows + goats > 0;
+  const W = {
+    mineral: [any, cows ? 'Mineral mixture for every animal: fertility, bones and general health' : '', goats ? 'Mineral mixture also suits goats (check the label dose)' : ''],
+    milkboost: [cows > 0 && (milk > 0 || has(/milk|doodh|दूध/)), has(/milk|doodh|दूध/) ? 'Issue: ' + c.issue : milk ? 'Milking animals · ' + milk + ' L/day' : ''],
+    calcium: [cows > 0 && (has(/calci|bone|haddi|हड्डी|calv|byaa|ब्या|milk|दूध/) || milk >= 8), has(/calci|bone|haddi|हड्डी|calv|byaa|ब्या/) ? 'Issue: ' + c.issue : 'High milk yield needs calcium'],
+    feed: [cows > 0 && (has(/digest|pachan|पाचन|feed|chara|चारा|aahar|weak|milk|दूध/) || milk >= 10), has(/digest|pachan|पाचन/) ? 'Issue: ' + c.issue : 'Balanced feed for milk quantity, fat and SNF']
+  };
+  const grp = n => /mineral|shakti sagar extra/i.test(n) ? 'mineral' : /doodh sagar cattle/i.test(n) ? 'milkboost' : /calcium/i.test(n) ? 'calcium' : /gold pro/i.test(n) ? 'feed' : null;
+  return CAT.cat.filter(x => x.r === 'cattle_feed' && !x.off).map(x => { const g = grp(x.n), w = g && W[g]; return {c: x, rec: !!(w && w[0]), why: w ? w.slice(1).filter(Boolean) : []} })
+    .sort((a, b) => b.rec - a.rec || b.c.gk - a.c.gk || a.c.n.localeCompare(b.c.n));
 }
 function logsOf(id) { return [...OPS.LOG.map(x => Object.assign({sample: true}, x)), ...S.log].filter(x => x.f === id).sort((a, b) => b.d.localeCompare(a.d)) }
 function tLog(f, logs) {
@@ -2459,12 +2478,14 @@ const IMG = {};
 const CAT = (typeof CATD !== 'undefined' && CATD) || {cat: [], img: {}, link: {}, meta: {}}, CATBY = Object.fromEntries(CAT.cat.map(c => [c.id, c]));
 Object.entries(CAT.link).forEach(([p, id]) => { if (CAT.img[id]) IMG[p] = CAT.img[id] });
 CAT.cat.forEach(c => { if (CAT.img[c.id] && !IMG[c.n]) IMG[c.n] = CAT.img[c.id] });
-CAT.cat.forEach(c => { if (c.r === 'seed' && !Object.values(CAT.link).includes(c.id) && !(c.n in CAT.link)) CAT.link[c.n] = c.id });   /* seeds can go in the cart and on orders */
+CAT.cat.forEach(c => { if (c.r === 'seed' && !Object.values(CAT.link).includes(c.id) && !(c.n in CAT.link)) CAT.link[c.n] = c.id });
+CAT.cat.forEach(c => { if (c.r === 'cattle_feed' && !(c.n in CAT.link)) { CAT.link[c.n] = c.id; const L = (c.pk || []).filter(k => k.sp > 1).sort((a, b) => a.sp - b.sp); PACKC[c.n] = L[0] || null } });   /* cattle products go in the cart by their smallest pack */   /* seeds can go in the cart and on orders */
 const deskName = id => Object.keys(CAT.link).find(p => CAT.link[p] === id && price(p)) || Object.keys(CAT.link).find(p => CAT.link[p] === id) || null;
 const CROLE = [['all', 'All'], ['ins', 'Insecticides', ['insecticide', 'acaricide']], ['fun', 'Fungicides', ['fungicide', 'bactericide', 'virus_management']], ['her', 'Herbicides', ['herbicide']],
   ['nut', 'Nutrition', ['nutrition', 'biostimulant', 'pgr', 'adjuvant']], ['kit', 'Kits and traps', ['combo_kit', 'trap']], ['seed', 'Seeds', ['seed']], ['cat', 'Cattle feed', ['cattle_feed']], ['eq', 'Equipment', ['equipment']]];
 const RLAB = {insecticide: 'Insecticide', acaricide: 'Acaricide', fungicide: 'Fungicide', bactericide: 'Bactericide', virus_management: 'Virus management', herbicide: 'Herbicide', nutrition: 'Nutrition', biostimulant: 'Biostimulant', pgr: 'Growth regulator', adjuvant: 'Sticker', combo_kit: 'Kit', trap: 'Trap', seed: 'Seed', cattle_feed: 'Cattle feed', equipment: 'Equipment'};
 let CV = null;   // product catalog panel: {q, r, gk, sel}
+let DSEC = null;   // products drawer section: 'crop' or 'cattle'
 function catalog() {
   const el = $('catp'); if (!CV) { el.hidden = true; if ($('drawer').hidden && !OUT && !UPL && !RS) $('scrim').hidden = true; return }
   const f = FM[CUR], rec = new Set(f ? recs(f).now.map(x => CAT.link[x.product]).filter(Boolean) : []), sid = f ? storeOf(f) : 'LKO';
@@ -2784,13 +2805,22 @@ function drawer(open) {
   const lines = Object.entries(bk).filter(([, n]) => n > 0), sub = lines.reduce((t, [p, n]) => t + price(p) * n, 0);
   const dsc = discount(f, sub), ex = 0, tot = 0, need = false;
   const openO = allOrders().filter(o => o.f === f.id && ['Placed', 'Confirmed'].includes(o.status));
+  const sec = DSEC || (farmType(f) === 'Cattle' ? 'cattle' : 'crop'), CR = sec === 'cattle' ? cattleRecs(f) : [], lc = lastCattle(f);
+  const secBar = `<div class="filt" role="group" aria-label="Section" style="margin-top:6px">${[['crop', 'Crop products'], ['cattle', 'Cattle products']].map(([k, l]) => `<button class="chipb" type="button" data-act="dsec" data-k="${k}" aria-pressed="${sec === k}">${l}</button>`).join('')}</div>`;
+  const cli = x => { const c = x.c, p = c.n, pk = packOf(p), n = bk[p] || 0;
+    return `<li><button type="button" class="pwrap pkw" data-act="seedinfo" data-id="${c.id}" title="See product details">${CAT.img[c.id] ? `<img class="pimg" src="${CAT.img[c.id]}" alt="" loading="lazy">` : thumb(p)}<div><div class="pn">${esc(p)}</div><div class="pt">${esc(c.sd || c.tech || '')}</div><span class="pkl">Details</span></div></button>
+     <div class="pr">${pk ? rupee(pk.sp) : '–'}<small>${pk ? 'per ' + esc(pk.pk) : 'Price not set'}</small></div>
+     <div class="pw"><div class="chips">${x.rec ? chip('green', 'Recommended') : chip('mute', 'Cattle care')}${x.why.slice(0, 2).map(w => chip('soil', w)).join('')}</div>
+     ${pk ? `<div class="acts" style="margin-top:6px;align-items:center">${n ? `<span class="qty"><button type="button" data-act="bq" data-p="${esc(p)}" data-d="-1" aria-label="Less">−</button><span>${n}</span><button type="button" data-act="bq" data-p="${esc(p)}" data-d="1" aria-label="More">+</button></span><span class="small muted">packs</span>` : `<button class="btn ghost sm" data-act="cadd" data-p="${esc(p)}">Add 1 to cart</button>`}</div>` : ''}</div></li>` };
+  const cattleBody = `${lc ? `<p class="rm" style="margin:0 0 8px">Animals: ${+lc.cow || 0} cow · ${+lc.buf || 0} buffalo · ${+lc.goat || 0} goat${lc.milk ? ' · ' + lc.milk + ' L milk/day' : ''}${lc.issue && lc.issue !== 'Details updated' ? ' · issue: ' + esc(lc.issue) : ''} (entry of ${fmt(lc.d)})</p>` : '<p class="note warm">No cattle entry yet. Add one on the Cattle tab to get recommendations; showing all cattle products for now.</p>'}
+   <ul class="pl">${CR.map(cli).join('') || '<li><p class="empty">No cattle products in the catalog.</p></li>'}</ul>`;
   el.innerHTML = `<div class="dh"><button class="btn ghost sm x" data-act="dclose">Close</button><h3>Products for ${esc(f.short)}</h3>
    <div class="rm">${esc(f.cropName)} · ${esc(f.stageEn)} · ${f.acres} ac · stock from ${esc(s.name)} ${SAMPLE}</div>
-   <div class="rm">Recommended products ordered so far: <b class="num">${S.recStats.ordered} of ${S.recStats.rec}</b></div></div>
-  <div class="db">${!f.b ? `<p class="note warm">${f.pop.nocrop ? 'There is no POP for ' + esc(f.crop) + ', so nothing is recommended. Showing products in stock.' : 'Fill crop details first to get recommended products. Showing products in stock for now.'}</p>` : ''}${f.ended ? '<p class="note warm">Crop is past its last stage. Plan the next crop before recommending products.</p>' : ''}
+   <div class="rm">Recommended products ordered so far: <b class="num">${S.recStats.ordered} of ${S.recStats.rec}</b></div>${secBar}</div>
+  <div class="db">${sec === 'cattle' ? cattleBody : `${!f.b ? `<p class="note warm">${f.pop.nocrop ? 'There is no POP for ' + esc(f.crop) + ', so nothing is recommended. Showing products in stock.' : 'Fill crop details first to get recommended products. Showing products in stock for now.'}</p>` : ''}${f.ended ? '<p class="note warm">Crop is past its last stage. Plan the next crop before recommending products.</p>' : ''}
    ${f.b ? `<div class="gh">Problems seen in the field</div>` : ''}<div class="chips">${(f.b ? f.b.watch : []).slice(0, 8).map(x => `<label class="chipb ck"><input type="checkbox" data-act="seen" data-id="${f.id}" data-issue="${x.id}"${seen[x.id] ? ' checked' : ''}> ${esc(x.en)}</label>`).join('')}</div>
    <div class="filt" role="group" aria-label="Filter products">${[['all', 'All'], ['rec', 'Recommended'], ['stock', 'In stock'], ['both', 'Recommended and in stock']].map(([k, l]) => `<button class="chipb" type="button" data-act="dfilt" data-k="${k}" aria-pressed="${DFILT === k}">${l}</button>`).join('')}</div>
-   <ul class="pl">${show.map(li).join('') || '<li><p class="empty">Nothing matches this filter.</p></li>'}</ul></div>
+   <ul class="pl">${show.map(li).join('') || '<li><p class="empty">Nothing matches this filter.</p></li>'}</ul>`}</div>
   <div class="df">${lines.length ? `<div class="tot">${lines.map(([p, n]) => `<span class="totp">${IMG[p] ? `<img class="cimg" src="${esc(IMG[p])}" alt="">` : ''}<span>${n} × ${esc(p)}</span></span><span class="n">${rupee(price(p) * n)}</span>`).join('')}
     <div class="howall"><button type="button" class="btn ghost sm" data-act="howall" aria-expanded="${HOWALL}">${HOWALL ? 'Hide how to use' : `How to use ${lines.length > 1 ? 'these ' + lines.length + ' products together' : 'this product'}`}</button>${HOWALL ? cartShort(f, lines.map(([p]) => p)) : ''}</div>
     <span class="g">Total</span><span class="n g">${rupee(sub * (1 - tot / 100))}</span></div>
@@ -3480,7 +3510,7 @@ document.addEventListener('click', ev => {
   if (a === 'howl') { HOWL = t.dataset.k; try { localStorage.setItem('gramik_howl', HOWL) } catch (e) {} return drawer(true) }
   if (a === 'howfull') { HOWFULL = !HOWFULL; return drawer(true) }
   if (a === 'tab') { FTAB = t.dataset.tab; OPEN_FORM = null; return rerender() }
-  if (a === 'drawer') { CV = null; catalog(); return drawer(true) }
+  if (a === 'drawer') { DSEC = null; CV = null; catalog(); return drawer(true) }
   if (a === 'catopen') return catOpen();
   if (a === 'catclose') { CV = null; return catalog() }
   if (a === 'catback') { CV.sel = null; return catalog() }
@@ -3497,6 +3527,9 @@ document.addEventListener('click', ev => {
   if (a === 'catcart') { CV = null; catalog(); return drawer(true) }
   if (a === 'dclose') return drawer(false);
   if (a === 'dfilt') { DFILT = t.dataset.k; return drawer(true) }
+  if (a === 'dsec') { DSEC = t.dataset.k; return drawer(true) }
+  if (a === 'dcattle') { DSEC = 'cattle'; CV = null; catalog(); return drawer(true) }
+  if (a === 'cadd') { const f = FM[CUR], bk = S.basket[f.id] = S.basket[f.id] || {}; bk[t.dataset.p] = 1; save(); return drawer(true) }
   if (a === 'badd' || a === 'bq') { const f = FM[CUR], bk = S.basket[f.id] = S.basket[f.id] || {}, p = t.dataset.p;
     bk[p] = a === 'badd' ? Math.max(1, Math.ceil(f.acres)) : Math.max(0, (bk[p] || 0) + (+t.dataset.d)); if (!bk[p]) delete bk[p]; save(); return drawer(true) }
   if (a === 'bclear') { S.basket[CUR] = {}; save(); return drawer(true) }
@@ -3515,7 +3548,7 @@ document.addEventListener('click', ev => {
     S.basket[f.id] = {}; save(); drawer(false); FTAB = 'orders'; return rerender() }
   if (a === 'caopen') { OPEN_FORM = {kind: 'cattle'}; return rerender() }
   if (a === 'casave') { const L = S.cattle[id] = S.cattle[id] || [];
-    L.push({d: TODAY, cow: +$('ca-cow').value || 0, buf: +$('ca-buf').value || 0, breed: $('ca-breed').value, milk: +$('ca-milk').value || 0, issue: $('ca-issue').value || 'Details updated', bought: $('ca-bought').value.split(',').map(s => s.trim()).filter(Boolean), by: 'Agronomist'});
+    L.push({d: TODAY, cow: +$('ca-cow').value || 0, buf: +$('ca-buf').value || 0, goat: +$('ca-goat').value || 0, breed: $('ca-breed').value, milk: +$('ca-milk').value || 0, issue: $('ca-issue').value || 'Details updated', bought: $('ca-bought').value.split(',').map(s => s.trim()).filter(Boolean), by: 'Agronomist'});
     OPEN_FORM = null; save(); toast('Cattle entry saved'); return rerender() }
   if (a === 'lgsave') { const note = $('lg-note').value.trim(); if (!note) return toast('Write what was decided');
     addLog({f: id, ch: $('lg-ch').value, topic: $('lg-topic').value, out: $('lg-out').value, note});

@@ -6,8 +6,8 @@ const listsOf = up => (Array.isArray(up) ? up : []).filter(u => u && !u.seeded &
   id: u.id, name: u.name, at: u.at, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist',
   counts: u.counts || {}, source: u.source || '', fids: u.rows.map(x => x && x.fid).filter(Boolean) }));
 
-// Cattle entries saved on the desk: farmer id -> cows + buffaloes in the latest entry.
-const cattleOf = c => { const o = {}; if (c && typeof c === 'object') Object.entries(c).forEach(([id, L]) => { const x = Array.isArray(L) && L[L.length - 1]; if (x) o[id] = (+x.cow || 0) + (+x.buf || 0) }); return o };
+// Cattle entries saved on the desk: farmer id -> cows + buffaloes + goats in the latest entry.
+const cattleOf = c => { const o = {}; if (c && typeof c === 'object') Object.entries(c).forEach(([id, L]) => { const x = Array.isArray(L) && L[L.length - 1]; if (x) o[id] = (+x.cow || 0) + (+x.buf || 0) + (+x.goat || 0) }); return o };
 
 // Every agronomist with the report their desk last saved (calls, orders, farmers, lists, queue).
 module.exports = route(async (req, res) => {
