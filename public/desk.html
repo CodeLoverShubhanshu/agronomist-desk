@@ -1959,10 +1959,14 @@ function fieldAlerts() {
   return out.slice(0, 3);
 }
 /* ================= Farmers list ================= */
+/* Active farmer = at least 1 crop with a POP plan, or at least 1 cow / buffalo on record */
+function hasField(f) { return (f.cropList || []).some(c => { try { return !!(c && c.crop && ENG.resolveCrop(c.crop)) } catch (e) { return false } }) }
+function cattleCount(f) { const L = [...(OPS.CATTLE[f.id] || []), ...(S.cattle[f.id] || [])], c = L[L.length - 1]; return c ? (+c.cow || 0) + (+c.buf || 0) : 0 }
+function farmType(f) { const a = hasField(f), b = cattleCount(f) > 0; return a && b ? 'Field and cattle' : a ? 'Field' : b ? 'Cattle' : '' }
 function vFarmers() {
   const dists = [...new Set(F.map(f => f.place.district))].sort(), crops = [...new Set(F.map(f => f.cropName))].sort();
   const q = FSEARCH.toLowerCase(), ords = allOrders();
-  const L = F.filter(f => (!q || (f.name + ' ' + f.pin + ' ' + f.id + ' ' + f.village).toLowerCase().includes(q)) && (!FDIST || f.place.district === FDIST) && (!FCROP || f.cropName === FCROP) && (!FPOP || (FPOP === 'need' ? !f.pop.ok : FPOP === 'up' ? upOf(f.id).length : f.pop.ok)) && (!FUP2 || upOf(f.id).some(u => u.id === FUP2)));
+  const L = F.filter(f => (!q || (f.name + ' ' + f.pin + ' ' + f.id + ' ' + f.village).toLowerCase().includes(q)) && (!FDIST || f.place.district === FDIST) && (!FCROP || f.cropName === FCROP) && (!FPOP || (FPOP === 'act' ? !!farmType(f) : FPOP === 'need' ? !f.pop.ok : FPOP === 'up' ? upOf(f.id).length : f.pop.ok)) && (!FUP2 || upOf(f.id).some(u => u.id === FUP2)));
   const UL = S.uploads.slice().reverse(), fu2 = S.uploads.find(u => u.id === FUP2);
   const upCard = UL.length ? `<section class="card upcard"><div class="qch"><h2>Uploaded call lists</h2><span class="rm">${UL.length} list${UL.length > 1 ? 's' : ''} · farmers are matched to Lens and their POP is fetched</span></div>
     <div class="tw2"><table class="uplt"><thead><tr><th>List</th><th>Uploaded</th><th class="n">Your farmers</th><th class="n">Found in Lens</th><th class="n">New</th><th class="n">Called</th><th></th></tr></thead><tbody>
@@ -1974,11 +1978,12 @@ function vFarmers() {
    <div class="acts"><button class="btn" data-act="afopen">+ Add farmer</button><button class="btn ghost" data-act="upopen">${icon2('up')}Upload list</button><input type="search" id="fsearch" placeholder="Name, pincode or ID" value="${esc(FSEARCH)}" aria-label="Search farmers">
    <select id="fdist" aria-label="District"><option value="">All districts</option>${dists.map(d => `<option${d === FDIST ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>
    <select id="fcrop" aria-label="Crop"><option value="">All crops</option>${crops.map(d => `<option${d === FCROP ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select></div></div>
-  <div class="filt" role="group" aria-label="POP status">${[['', 'All', F.length], ['ok', 'POP filled', F.filter(f => f.pop.ok).length], ['need', 'Needs crop details', F.filter(f => !f.pop.ok).length], ...(S.uploads.length ? [['up', 'From uploaded lists', F.filter(f => upOf(f.id).length).length]] : [])].map(([k, l, n]) => `<button class="chipb" type="button" data-act="fpop" data-k="${k}" aria-pressed="${FPOP === k}">${l} · ${n}</button>`).join('')}</div>
-  <section class="card"><div class="tw2"><table><thead><tr><th>Farmer</th><th>Crop and stage</th><th>Pincode</th><th>Rating</th><th>Last order</th><th>Next follow-up</th><th>Open orders</th></tr></thead><tbody>
+  <div class="filt" role="group" aria-label="POP status">${[['', 'All', F.length], ['act', 'Active farmers', F.filter(f => farmType(f)).length], ['ok', 'POP filled', F.filter(f => f.pop.ok).length], ['need', 'Needs crop details', F.filter(f => !f.pop.ok).length], ...(S.uploads.length ? [['up', 'From uploaded lists', F.filter(f => upOf(f.id).length).length]] : [])].map(([k, l, n]) => `<button class="chipb" type="button" data-act="fpop" data-k="${k}" aria-pressed="${FPOP === k}">${l} · ${n}</button>`).join('')}</div>
+  <section class="card"><div class="tw2"><table><thead><tr><th>Farmer</th><th>Field / cattle</th><th>Crop and stage</th><th>Pincode</th><th>Rating</th><th>Last order</th><th>Next follow-up</th><th>Open orders</th></tr></thead><tbody>
   ${L.map(f => { const r = rating(f), fu = fupOf(f.id)[0], oo = ords.filter(o => o.f === f.id && OPEN.includes(o.status));
     return `<tr><td><button class="lk" data-farmer="${f.id}">${esc(f.short)}</button> <button class="lk small fvb" type="button" data-act="fview" data-id="${f.id}">View</button><div class="rm">${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</div>
      <div class="chips">${f.lens || f.uploaded ? '' : f.sample ? SAMPLE : chip('ok', 'Lens ' + f.id)}${OPS.DUP[f.id] ? chip('hot', 'Possible duplicate') : ''}${(OPS.CATTLE[f.id] || S.cattle[f.id]) ? chip('soil', 'Cattle') : ''}${f.va ? chip('violet', 'AI call') : ''}${f.filled ? chip('ok', 'Filled on call') : ''}${upOf(f.id).length ? chip('upl', 'List: ' + upOf(f.id).slice(-1)[0].name) : ''}${f.lens ? chip('blue', 'Lens ' + f.id) : f.uploaded ? chip('warm', 'New from list') : ''}</div></td>
+     <td>${(() => { const t = farmType(f), n = cattleCount(f); return t ? chip(t === 'Field' ? 'ok' : t === 'Cattle' ? 'soil' : 'blue', t) + (n ? `<div class="rm">${n} cattle</div>` : '') : '<span class="muted small">–</span>' })()}</td>
      <td>${esc(f.cropName)} <span class="rm">${esc(f.variety || '')}</span><div class="rm">${f.b ? esc(f.b.stage.das != null && f.b.stage.das >= 0 ? 'Day ' + f.b.stage.das + ' · ' : '') + esc(f.stageEn) : `<span class="chip warm">${esc(f.pop.nocrop ? 'No POP for this crop' : 'Needs ' + f.pop.missing.join(', '))}</span>`}</div></td>
      <td class="num">${esc(f.pin)}</td><td><span class="chip ${r.band === 'Strong' ? 'ok' : r.band === 'Possible' ? 'warm' : 'mute'}">${r.sc} · ${r.band}</span>${r.needsSenior ? '<div class="rm">needs senior check</div>' : ''}</td>
      <td>${(() => { const h = histOf(f)[0]; return h ? `<span class="num">${fmt(h.date)}</span><div class="rm">${diff(h.date, TODAY)} days ago</div>` : '<span class="muted small">Never</span>' })()}</td>
