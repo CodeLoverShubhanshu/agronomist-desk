@@ -3610,7 +3610,7 @@ function deskReport() {
   return {
     v: 1, at: new Date().toISOString(), today: TODAY,
     farmers: F.filter(f => !f.sample).map(f => ({id: f.id, name: f.short, phone: f.phone, village: f.village, district: f.district, pin: f.pin, crop: f.cropName, variety: f.variety || '',
-      sow: f.sowISO || '', acres: f.acres, stage: f.stageEn, crops: f.cropList.map(c => cropLbl(c) + (c.sow && c.sow > TODAY ? ' (future, sowing ' + fmt(c.sow) + ')' : '')), cropNo: f.cropIdx + 1, pop: !!f.pop.ok, missing: f.pop.missing || [], list: f.list || '', filled: !!f.filled,
+      sow: f.sowISO || '', acres: f.acres, stage: f.stageEn, crops: f.cropList.map(c => cropLbl(c) + (c.sow && c.sow > TODAY ? ' (future, sowing ' + fmt(c.sow) + ')' : '')), cropNo: f.cropIdx + 1, pop: !!f.pop.ok, missing: f.pop.missing || [], list: f.list || '', filled: !!f.filled, field: hasField(f), cattle: cattleCount(f),
       cropsD: f.cropList.map(c => ({crop: c.crop ? cropLbl({crop: c.crop}) : '', variety: c.variety || '', sow: c.sow || '', acres: c.acres || null})), ...(() => { const li = listInfo(f.id); return li ? {pri: li.pri, listAt: li.at, listSrc: li.source} : {} })()})),
     calls: S.log.map(l => ({d: l.d, at: l.at || '', hr: l.hr, ch: l.ch, out: l.out, topic: l.topic || '', note: l.note || '', f: l.f, name: nm(l.f), phone: ph(l.f), sec: tsec(l)})),
     orders,
