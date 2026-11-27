@@ -39,9 +39,11 @@ module.exports = route(async (req, res) => {
     const { openItems, istDay } = require('../../lib/clear-queue');
     const now = new Date(), today = istDay(now);
     const { rows } = await query(`SELECT u.id, u.name, s.state, s.report FROM users u LEFT JOIN desk_state s ON s.user_id = u.id WHERE u.role = 'agronomist' AND u.id = ANY($1::int[])`, [ids]);
-    const out = rows.map(r => ({ id: r.id, name: r.name, items: openItems(r.state || {}, r.report || {}, today) }));
+    const ALL = ['Callback', 'Undecided', 'Pending call'], types = (Array.isArray(b.types) ? b.types : ALL).filter(t => ALL.includes(t));
+    if (!types.length) return send(res, 400, { error: 'Pick what to clear: callbacks, undecided or pending calls.' });
+    const out = rows.map(r => ({ id: r.id, name: r.name, items: openItems(r.state || {}, r.report || {}, today).filter(x => types.includes(x.type)) }));
     if (b.dry) return send(res, 200, { today, agronomists: out });
-    const mark = { at: now.toISOString(), day: today, by: me.name };
+    const mark = { at: now.toISOString(), day: today, by: me.name, types };
     for (const r of out) {
       await query(`INSERT INTO audit_log (user_id, action, detail) VALUES ($1, 'queue_cleared', $2::jsonb)`, [me.id, JSON.stringify({ agronomist: r.id, name: r.name, mark, items: r.items })]);
       await query(`UPDATE desk_state SET state = jsonb_set(CASE WHEN jsonb_typeof(state) = 'object' THEN state ELSE '{}'::jsonb END, '{adminClear}', $2::jsonb), updated_at = now() WHERE user_id = $1`, [r.id, JSON.stringify(mark)]);

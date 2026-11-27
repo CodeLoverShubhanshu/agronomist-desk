@@ -135,7 +135,7 @@ async function api(path, opt = {}) {
 }
 
 /* ---------- state ---------- */
-let CLR = {sel: new Set(), prev: null, busy: false, done: null};   // clear callbacks / undecided / pending calls
+let CLR = {sel: new Set(), types: new Set(['Callback', 'Pending call']), prev: null, busy: false, done: null};   // clear callbacks / undecided / pending calls
 let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
 const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
 const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; if (PER.startsWith('d:')) return d === PER.slice(2); return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
@@ -447,15 +447,17 @@ function csv(kind) {
 function clearCard(A) {
   const P = CLR.prev, cnt = (L, t) => L.filter(x => x.type === t).length;
   return `<section class="card" style="margin-top:18px"><h2>Clear callbacks and pending calls</h2>
-   <p class="rm" style="margin:2px 0 10px">Removes open callbacks, undecided calls and pending calls (farmers not called from lists of earlier days) from the chosen agronomists' desks. Farmers, calls, orders and today's list stay. Download the CSV first; a copy is also kept in the audit log.</p>
+   <p class="rm" style="margin:2px 0 10px">Removes what you tick below (callbacks, pending calls = farmers not called from lists of earlier days, undecided calls) from the ticked agronomists' desks only; other agronomists are not touched. Farmers, calls, orders and today's list stay. Download the CSV first; a copy is also kept in the audit log.</p>
    <div class="chips" style="gap:8px">${A.map(u => `<label class="ck" style="border:1px solid var(--line);border-radius:8px;padding:5px 10px"><input type="checkbox" data-clr="${u.id}"${CLR.sel.has(u.id) ? ' checked' : ''}> ${esc(u.name)}</label>`).join('')}</div>
+   <div class="chips" style="gap:8px;margin-top:8px"><span class="rm">What to clear:</span>${[['Callback', 'Callbacks'], ['Pending call', 'Pending calls'], ['Undecided', 'Undecided calls']].map(([k, l]) => `<label class="ck" style="border:1px solid var(--line);border-radius:8px;padding:5px 10px"><input type="checkbox" data-clrt="${k}"${CLR.types.has(k) ? ' checked' : ''}> ${l}</label>`).join('')}</div>
    ${P ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Agronomist</th><th class="n">Callbacks</th><th class="n">Undecided</th><th class="n">Pending calls</th><th class="n">Total</th></tr></thead><tbody>
      ${P.agronomists.map(a => `<tr><td>${esc(a.name)}</td><td class="n num">${cnt(a.items, 'Callback')}</td><td class="n num">${cnt(a.items, 'Undecided')}</td><td class="n num">${cnt(a.items, 'Pending call')}</td><td class="n num"><b>${a.items.length}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
    ${CLR.done ? `<p class="note ok" style="margin-top:10px">${CLR.done}</p>` : ''}
-   <div class="acts" style="margin-top:10px"><button class="btn ghost" type="button" data-clrcsv${CLR.sel.size && !CLR.busy ? '' : ' disabled'}>1. Download CSV</button>
-    <button class="btn warn" type="button" data-clrgo${P && P.ids === [...CLR.sel].sort().join(',') && !CLR.busy ? '' : ' disabled'}>2. Clear them from the desks</button></div>
-   ${P && P.ids !== [...CLR.sel].sort().join(',') ? '<p class="rm">The selection changed. Download the CSV again before clearing.</p>' : ''}</section>`;
+   <div class="acts" style="margin-top:10px"><button class="btn ghost" type="button" data-clrcsv${CLR.sel.size && CLR.types.size && !CLR.busy ? '' : ' disabled'}>1. Download CSV</button>
+    <button class="btn warn" type="button" data-clrgo${P && P.ids === clrKey() && !CLR.busy ? '' : ' disabled'}>2. Clear them from the desks</button></div>
+   ${P && P.ids !== clrKey() ? '<p class="rm">The selection changed. Download the CSV again before clearing.</p>' : ''}</section>`;
 }
+const clrKey = () => [...CLR.sel].sort().join(',') + '|' + [...CLR.types].sort().join(',');
 function clrCsv(P) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
   const H = ['Agronomist', 'Type', 'Farmer', 'Phone', 'Village', 'Due / back on / list day', 'Time', 'Why / note', 'Set on', 'List'];
@@ -489,11 +491,11 @@ document.addEventListener('click', async e => {
   if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
   if (t.dataset.csv) return csv(t.dataset.csv);
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
-    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, dry: true})}); CLR.prev = Object.assign(j, {ids: ids.sort().join(',')}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
   if (t.hasAttribute('data-clrgo')) { const ids = [...CLR.sel]; CLR.busy = true; render();
-    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids})}); const n = j.agronomists.reduce((s, a) => s + a.items.length, 0);
-      CLR.done = `Cleared ${n} callbacks, undecided and pending calls from ${j.agronomists.map(a => esc(a.name)).join(', ')}. Their desks show this the next time they open or refresh.`; CLR.prev = null; CLR.sel = new Set() } catch (x) { toast(x.message) }
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types]})}); const n = j.agronomists.reduce((s, a) => s + a.items.length, 0);
+      CLR.done = `Cleared ${n} (${[...CLR.types].map(t => t.toLowerCase() + 's').join(', ')}) from ${j.agronomists.map(a => esc(a.name)).join(', ')}. Their desks show this the next time they open or refresh.`; CLR.prev = null; CLR.sel = new Set() } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
   if (t.hasAttribute('data-newu')) { NEWU = true; EDIT = null; MSG = null; return render() }
   if (t.hasAttribute('data-cancel')) { NEWU = false; EDIT = null; return render() }
@@ -520,7 +522,8 @@ document.addEventListener('submit', async e => {
   } catch (x) { MSG = ['hot', esc(x.message)]; render() }
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
+  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
