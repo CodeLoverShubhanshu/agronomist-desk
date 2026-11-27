@@ -1209,6 +1209,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
           if (bk.v !== B.version) { var have = {}; (bk.state.uploads || []).forEach(function (u) { have[u.id] = u }); var gone = st.adminRemoved || [];
             (st.uploads || []).forEach(function (u) { if (!have[u.id] && u.by && u.by.role === 'admin') (bk.state.uploads = bk.state.uploads || []).push(u) });
             (bk.state.uploads || []).forEach(function (u) { if (gone.indexOf(u.id) >= 0) u.removed = true }) }
+          if (st.adminClear) bk.state.adminClear = st.adminClear;   /* an admin clear made on the server always wins over work kept on this device */
           st = bk.state; dirty = true; B.restored = true }
         else if (bk) dropBackup() } catch (e) {}
     }
@@ -1280,7 +1281,16 @@ if (!S || typeof S !== 'object' || Array.isArray(S)) S = window.__BOOT.state = {
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 ['fup', 'cattle', 'rating', 'ord', 'disp', 'basket', 'seen', 'prof', 'myo', 'extraDisc'].forEach(k => { if (!isObj(S[k])) S[k] = {} });
 ['newFup', 'log', 'newOrders', 'sent', 'uploads', 'undecided'].forEach(k => { S[k] = Array.isArray(S[k]) ? S[k].filter(isObj) : [] });
-S.newFup = S.newFup.filter(x => x.f && x.id); S.uploads = S.uploads.filter(u => u.id && Array.isArray(u.rows) && Array.isArray(u.farmers)); S.log = S.log.filter(x => x.f && x.d); S.newOrders = S.newOrders.filter(x => x.id && x.f && Array.isArray(x.items));
+S.newFup = S.newFup.filter(x => x.f && x.id);
+/* admin cleared this desk's callbacks, undecided and pending calls: everything set before that moment is closed.
+   Runs on every open, so an older tab that saves again cannot bring them back. Callbacks set after the clear stay. */
+if (isObj(S.adminClear) && S.adminClear.at) { const C = S.adminClear, t = Date.parse(C.at) || 0, day = C.day || String(C.at).slice(0, 10);
+  const istDay = d => { const x = new Date(new Date(d).getTime() + 330 * 60000); return isNaN(x) ? String(d || '').slice(0, 10) : x.toISOString().slice(0, 10) };
+  let n = 0;
+  S.newFup.forEach(x => { const ts = /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, o = S.fup[x.id] || {}; if (o.status === 'done' || (ts && ts > t)) return; S.fup[x.id] = Object.assign({}, o, {status: 'done', cleared: C.at}); n++ });
+  S.undecided.forEach(u => { if (u.closed || u.ni || (u.at && u.at > day)) return; u.closed = true; u.cleared = C.at; n++ });
+  S.uploads.forEach(u => { if (u.removed || !u.at || istDay(u.at) >= day) return; u.removed = true; u.cleared = C.at; n++ });
+  if (n) window.__BOOT.adminCleared = n } S.uploads = S.uploads.filter(u => u.id && Array.isArray(u.rows) && Array.isArray(u.farmers)); S.log = S.log.filter(x => x.f && x.d); S.newOrders = S.newOrders.filter(x => x.id && x.f && Array.isArray(x.items));
 [...S.log, ...(OPS.LOG || [])].forEach(l => { if (l.out === 'Resolved') { const ord = /^Order .* edited/.test(l.note || ''); l.ch = 'Note'; l.out = ord ? 'Order edited' : 'Details updated'; l.topic = ord ? 'Order' : 'Farmer details' } });   /* no "Resolved": detail edits are notes, not calls */
 /* One order ID = one order. An exact copy saved twice is dropped; a different order that reused an ID gets the next free ID (nothing is lost). */
 (function dedupeOrders() {
@@ -1302,6 +1312,7 @@ if (!isObj(S.recStats)) S.recStats = null;
 
 S.recStats = S.recStats || {rec: 0, ordered: 0};
 const save = () => window.__BOOT.save(); /* saved to the database (debounced), with a copy on this device until the server confirms */
+if (window.__BOOT.adminCleared && !window.__BOOT.readOnly) setTimeout(save, 800);   /* keep the admin clear in the saved desk */
 function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => el.hidden = true, 2600) }
 
 /* ================= pincode and weather ================= */

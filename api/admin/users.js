@@ -29,6 +29,25 @@ module.exports = route(async (req, res) => {
     await audit(me.id, 'user_created', { id: rows[0].id, username });
     return send(res, 200, { user: publicUser(rows[0]) });
   }
+  // POST/PATCH {action:'clearQueue', ids:[...], dry} → callbacks, undecided and pending calls on these desks.
+  // dry: only list them (for the CSV). Otherwise the same list is kept in the audit log and the desk is marked:
+  // state.adminClear = {at, day}. The desk clears everything set before that moment when it opens, and every
+  // save keeps the mark, so a tab opened earlier cannot bring them back. Nothing else on the desk changes.
+  if (b.action === 'clearQueue') {
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean);
+    if (!ids.length) return send(res, 400, { error: 'Pick at least one agronomist.' });
+    const { openItems, istDay } = require('../../lib/clear-queue');
+    const now = new Date(), today = istDay(now);
+    const { rows } = await query(`SELECT u.id, u.name, s.state, s.report FROM users u LEFT JOIN desk_state s ON s.user_id = u.id WHERE u.role = 'agronomist' AND u.id = ANY($1::int[])`, [ids]);
+    const out = rows.map(r => ({ id: r.id, name: r.name, items: openItems(r.state || {}, r.report || {}, today) }));
+    if (b.dry) return send(res, 200, { today, agronomists: out });
+    const mark = { at: now.toISOString(), day: today, by: me.name };
+    for (const r of out) {
+      await query(`INSERT INTO audit_log (user_id, action, detail) VALUES ($1, 'queue_cleared', $2::jsonb)`, [me.id, JSON.stringify({ agronomist: r.id, name: r.name, mark, items: r.items })]);
+      await query(`UPDATE desk_state SET state = jsonb_set(CASE WHEN jsonb_typeof(state) = 'object' THEN state ELSE '{}'::jsonb END, '{adminClear}', $2::jsonb), updated_at = now() WHERE user_id = $1`, [r.id, JSON.stringify(mark)]);
+    }
+    return send(res, 200, { today, mark, agronomists: out });
+  }
   if (req.method === 'PATCH') {
     const id = Number(b.id);
     const { rows: found } = await query(`SELECT * FROM users WHERE id = $1`, [id]);

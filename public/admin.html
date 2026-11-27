@@ -135,6 +135,7 @@ async function api(path, opt = {}) {
 }
 
 /* ---------- state ---------- */
+let CLR = {sel: new Set(), prev: null, busy: false, done: null};   // clear callbacks / undecided / pending calls
 let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
 const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
 const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; if (PER.startsWith('d:')) return d === PER.slice(2); return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
@@ -214,6 +215,8 @@ function usageCard() {
 function vOverview() {
   const S = AGS().map(a => ({a, s: stats(a)})), T = k => S.reduce((t, x) => t + x.s[k], 0);
   const tc = T('calls'), tcon = T('con'), to = T('orders');
+  /* a single day (Today or a picked date): only agronomists who started calling that day */
+  const oneDay = PER === 'today' || PER.startsWith('d:'), SA = oneDay ? S.filter(x => x.s.calls > 0) : S, hid = S.length - SA.length;
   const days = [...Array(14)].map((_, i) => addDays(TODAY, i - 13)), all = AGS().flatMap(a => ((a.report && a.report.calls) || []).filter(isCall));
   const per = days.map(d => { const L = all.filter(c => c.d === d); return {d, n: L.length, c: L.filter(connected).length} }), mx = Math.max(4, ...per.map(x => x.n));
   const log = (DATA.logins || []).slice(0, 10);
@@ -228,14 +231,15 @@ function vOverview() {
     <div class="kpi r"><span>Callbacks overdue</span><b class="num">${T('overdue')}</b><small>${T('due')} due today or earlier</small></div>
   </div>
   <section class="card" style="margin-top:18px"><h2>Agronomists <small>${perLabel()}</small></h2>
-   ${AGS().length ? `<div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Calls</th><th class="n">Connected</th><th class="n">Talk time</th><th class="n">Orders</th><th class="n">Value</th><th class="n">POPs filled</th><th class="n">Farmers</th><th class="n">Queue now</th><th class="n">Overdue</th><th>Last saved</th><th></th></tr></thead><tbody>
-   ${S.map(({a, s}) => { const tgt = (a.report && a.report.today === TODAY && a.report.queue && a.report.queue.total) || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
+   ${hid ? `<p class="rm" style="margin:2px 0 8px">Showing only agronomists who made calls on this day · ${hid} with no calls hidden</p>` : ''}
+   ${SA.length ? `<div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Calls</th><th class="n">Connected</th><th class="n">Talk time</th><th class="n">Orders</th><th class="n">Value</th><th class="n">POPs filled</th><th class="n">Farmers</th><th class="n">Queue now</th><th class="n">Overdue</th><th>Last saved</th><th></th></tr></thead><tbody>
+   ${SA.map(({a, s}) => { const tgt = (a.report && a.report.today === TODAY && a.report.queue && a.report.queue.total) || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
      <td class="n num"><b>${s.calls}</b>${PER === 'today' && tgt ? `<div class="meter" title="Today's queue: ${tgt} farmers"><i style="width:${Math.min(100, 100 * s.calls / tgt)}%"></i></div><span class="rm">of ${tgt}</span>` : ''}</td>
      <td class="n num">${s.con}</td><td class="n num">${s.timed ? `<b>${hms(s.talkSec)}</b><div class="rm">avg ${talk(s.avgTalk)} a call</div>` : '<span class="rm">–</span>'}</td><td class="n num">${s.orders}</td><td class="n num">${rupee(s.value)}</td><td class="n num">${s.pops}</td>
      <td class="n num">${s.farmers}<div class="rm">${s.farmers ? Math.round(100 * s.popReady / s.farmers) + '% POP ready' : ''}</div></td>
      <td class="n num">${s.pending}</td><td class="n num">${s.overdue ? chip('hot', s.overdue) : '0'}</td>
      <td><span title="${esc(fmtT(a.saved_at))}">${a.report ? ago(a.saved_at) : 'not opened yet'}</span><div class="rm">login ${ago(a.last_login_at)}</div></td>
-     <td class="n"><div class="acts" style="justify-content:flex-end;flex-wrap:nowrap"><a class="btn ghost" href="/desk?as=${a.id}&amp;upload=1">Upload list</a><a class="btn ghost" href="/desk?as=${a.id}">Open desk</a></div></td></tr>` }).join('')}</tbody></table></div>` : `<p class="empty">No agronomists yet. <button class="btn" type="button" data-tab="team">Add agronomists</button></p>`}
+     <td class="n"><div class="acts" style="justify-content:flex-end;flex-wrap:nowrap"><a class="btn ghost" href="/desk?as=${a.id}&amp;upload=1">Upload list</a><a class="btn ghost" href="/desk?as=${a.id}">Open desk</a></div></td></tr>` }).join('')}</tbody></table></div>` : AGS().length ? '<p class="empty">No agronomist has made a call on this day yet.</p>' : `<p class="empty">No agronomists yet. <button class="btn" type="button" data-tab="team">Add agronomists</button></p>`}
   </section>
   <div class="grid2" style="margin-top:18px">
    <section class="card"><h2>Calls per day <small>last 14 days, whole team</small></h2>
@@ -408,6 +412,7 @@ function vTeam() {
     <details class="danger"><summary>Clear this agronomist's desk</summary><p class="rm">Removes their farmers, call lists, calls and orders from the desk so they start empty. A full copy is kept in the database audit log. Type <b>${esc(u.username)}</b> to confirm.</p>
      <div class="acts"><input class="field" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px" data-confirm="${u.id}" placeholder="${esc(u.username)}" aria-label="Type the username to confirm"><button class="btn warn" type="button" data-reset="${u.id}" data-un="${esc(u.username)}">Clear desk</button></div></details>
    </section>` }).join('') || '<p class="empty">No agronomists yet. Add your 5 agronomists with the button above.</p>'}</div>
+  ${clearCard(A)}
   <section class="card" style="margin-top:18px"><h2>Admin logins</h2><ul class="list">${ad.map(u => `<li><span><b>${esc(u.name)}</b> <span class="rm">${esc(u.username)}</span></span><span class="rm">last sign-in ${ago(u.last_login_at)}</span></li>`).join('')}</ul></section>`;
 }
 
@@ -438,6 +443,27 @@ function csv(kind) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gramik-${kind}-${TODAY}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
 }
 
+/* ---------- clear callbacks, undecided and pending calls on chosen desks ---------- */
+function clearCard(A) {
+  const P = CLR.prev, cnt = (L, t) => L.filter(x => x.type === t).length;
+  return `<section class="card" style="margin-top:18px"><h2>Clear callbacks and pending calls</h2>
+   <p class="rm" style="margin:2px 0 10px">Removes open callbacks, undecided calls and pending calls (farmers not called from lists of earlier days) from the chosen agronomists' desks. Farmers, calls, orders and today's list stay. Download the CSV first; a copy is also kept in the audit log.</p>
+   <div class="chips" style="gap:8px">${A.map(u => `<label class="ck" style="border:1px solid var(--line);border-radius:8px;padding:5px 10px"><input type="checkbox" data-clr="${u.id}"${CLR.sel.has(u.id) ? ' checked' : ''}> ${esc(u.name)}</label>`).join('')}</div>
+   ${P ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Agronomist</th><th class="n">Callbacks</th><th class="n">Undecided</th><th class="n">Pending calls</th><th class="n">Total</th></tr></thead><tbody>
+     ${P.agronomists.map(a => `<tr><td>${esc(a.name)}</td><td class="n num">${cnt(a.items, 'Callback')}</td><td class="n num">${cnt(a.items, 'Undecided')}</td><td class="n num">${cnt(a.items, 'Pending call')}</td><td class="n num"><b>${a.items.length}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${CLR.done ? `<p class="note ok" style="margin-top:10px">${CLR.done}</p>` : ''}
+   <div class="acts" style="margin-top:10px"><button class="btn ghost" type="button" data-clrcsv${CLR.sel.size && !CLR.busy ? '' : ' disabled'}>1. Download CSV</button>
+    <button class="btn warn" type="button" data-clrgo${P && P.ids === [...CLR.sel].sort().join(',') && !CLR.busy ? '' : ' disabled'}>2. Clear them from the desks</button></div>
+   ${P && P.ids !== [...CLR.sel].sort().join(',') ? '<p class="rm">The selection changed. Download the CSV again before clearing.</p>' : ''}</section>`;
+}
+function clrCsv(P) {
+  const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
+  const H = ['Agronomist', 'Type', 'Farmer', 'Phone', 'Village', 'Due / back on / list day', 'Time', 'Why / note', 'Set on', 'List'];
+  const R = P.agronomists.flatMap(a => a.items.map(x => [a.name, x.type, x.name || '', x.phone || '', x.village || '', x.due, x.time, x.note, x.since, x.list || '']));
+  const blob = new Blob(['\ufeff' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gramik-callbacks-pending-${TODAY}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
+}
+
 /* ---------- render + events ---------- */
 function render() {
   if (!DATA) return;
@@ -462,6 +488,13 @@ document.addEventListener('click', async e => {
   if (t.dataset.per) { PER = t.dataset.per; return render() }
   if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
   if (t.dataset.csv) return csv(t.dataset.csv);
+  if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, dry: true})}); CLR.prev = Object.assign(j, {ids: ids.sort().join(',')}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
+    CLR.busy = false; return render() }
+  if (t.hasAttribute('data-clrgo')) { const ids = [...CLR.sel]; CLR.busy = true; render();
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids})}); const n = j.agronomists.reduce((s, a) => s + a.items.length, 0);
+      CLR.done = `Cleared ${n} callbacks, undecided and pending calls from ${j.agronomists.map(a => esc(a.name)).join(', ')}. Their desks show this the next time they open or refresh.`; CLR.prev = null; CLR.sel = new Set() } catch (x) { toast(x.message) }
+    CLR.busy = false; return render() }
   if (t.hasAttribute('data-newu')) { NEWU = true; EDIT = null; MSG = null; return render() }
   if (t.hasAttribute('data-cancel')) { NEWU = false; EDIT = null; return render() }
   if (t.dataset.edit) { EDIT = Number(t.dataset.edit); NEWU = false; MSG = null; return render() }
@@ -487,7 +520,7 @@ document.addEventListener('submit', async e => {
   } catch (x) { MSG = ['hot', esc(x.message)]; render() }
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
-document.addEventListener('change', e => { if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
