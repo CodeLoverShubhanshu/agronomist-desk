@@ -152,7 +152,15 @@ function linkNotes(list) { list.forEach((c, i) => { if (c.ch !== 'Note') return;
    until the agronomist's desk saves again */
 const cleared = a => !!(a.clear && a.clear.at && (Date.parse(a.saved_at) || 0) < Date.parse(a.clear.at) + 2000);
 const stale = a => !a.report || a.report.today !== TODAY || cleared(a);
-const liveQ = a => stale(a) ? {} : ((a.report && a.report.queue) || {});
+const liveQ0 = a => stale(a) ? {} : ((a.report && a.report.queue) || {});
+/* lists uploaded today that the desk has not counted in its queue yet (uploaded after its last report, or the report is old / before a clear):
+   their not-called farmers are added, so Queue now matches the Call lists tab straight after an upload */
+function liveQ(a) {
+  const q = liveQ0(a), seenAt = stale(a) ? 0 : Date.parse((a.report || {}).at) || 0;
+  const add = (a.lists || []).filter(u => !u.removed && u.at && localISO(u.at) === TODAY && Date.parse(u.at) > seenAt).map(u => listStats(a, u));
+  if (!add.length) return q;
+  return Object.assign({}, q, {pending: (q.pending || 0) + add.reduce((t, x) => t + (x.pending || 0), 0), total: (q.total || 0) + add.reduce((t, x) => t + (x.farmers || 0), 0)});
+}
 const rows = key => pick().flatMap(a => { const L = (['followups', 'undecided'].includes(key) && cleared(a) ? [] : (a.report && a.report[key]) || []).map(x => Object.assign({ag: a}, key === 'calls' ? fixRes(x) : x)); return key === 'calls' ? linkNotes(L) : L });
 const qMatch = (...xs) => !Q || xs.some(x => String(x || '').toLowerCase().includes(Q.toLowerCase()));
 const isCall = c => c.ch === 'Call' && c.out !== 'Resolved';
