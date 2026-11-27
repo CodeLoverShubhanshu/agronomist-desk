@@ -13,13 +13,13 @@ const cattleOf = c => { const o = {}; if (c && typeof c === 'object') Object.ent
 module.exports = route(async (req, res) => {
   const me = await requireUser(req, res, 'admin'); if (!me) return;
   const { rows } = await query(
-    `SELECT u.*, s.report, s.version, s.updated_at AS saved_at, s.state->'uploads' AS uploads, s.state->'cattle' AS cattle
+    `SELECT u.*, s.report, s.version, s.updated_at AS saved_at, s.state->'uploads' AS uploads, s.state->'cattle' AS cattle, s.state->'adminClear' AS clear
      FROM users u LEFT JOIN desk_state s ON s.user_id = u.id
      WHERE u.role = 'agronomist' ORDER BY u.active DESC, u.name`);
   const logins = await query(`SELECT a.at, a.action, u.name FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.action IN ('login','login_failed') ORDER BY a.at DESC LIMIT 40`);
   send(res, 200, {
     me: publicUser(me), now: new Date().toISOString(),
-    agronomists: rows.map(r => Object.assign(publicUser(r), { report: r.report || null, version: r.version || 0, saved_at: r.saved_at, lists: listsOf(r.uploads), cattle: cattleOf(r.cattle) })),
+    agronomists: rows.map(r => Object.assign(publicUser(r), { report: r.report || null, version: r.version || 0, saved_at: r.saved_at, lists: listsOf(r.uploads), cattle: cattleOf(r.cattle), clear: r.clear && typeof r.clear === 'object' ? r.clear : null })),
     logins: logins.rows,
   });
 });

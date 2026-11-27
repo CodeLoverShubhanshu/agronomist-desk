@@ -148,7 +148,12 @@ const fixRes = c => c && c.out === 'Resolved' ? Object.assign({}, c, /^Order .* 
 /* a "Details updated" note belongs to the call it was made on: link it to that farmer's next call outcome */
 function linkNotes(list) { list.forEach((c, i) => { if (c.ch !== 'Note') return; if (c.out === 'Order edited') { c.link = {out: 'Ordered'}; return }
   for (let j = i + 1; j < list.length; j++) { const x = list[j]; if (x.f === c.f && x.ch === 'Call') { c.link = x; return } } }); return list }
-const rows = key => pick().flatMap(a => { const L = ((a.report && a.report[key]) || []).map(x => Object.assign({ag: a}, key === 'calls' ? fixRes(x) : x)); return key === 'calls' ? linkNotes(L) : L });
+/* the desk's report is older than an admin clear (or than today): its queue, callbacks and undecided are old data, so they count as 0
+   until the agronomist's desk saves again */
+const cleared = a => !!(a.clear && a.clear.at && (Date.parse(a.saved_at) || 0) < Date.parse(a.clear.at) + 2000);
+const stale = a => !a.report || a.report.today !== TODAY || cleared(a);
+const liveQ = a => stale(a) ? {} : ((a.report && a.report.queue) || {});
+const rows = key => pick().flatMap(a => { const L = (['followups', 'undecided'].includes(key) && cleared(a) ? [] : (a.report && a.report[key]) || []).map(x => Object.assign({ag: a}, key === 'calls' ? fixRes(x) : x)); return key === 'calls' ? linkNotes(L) : L });
 const qMatch = (...xs) => !Q || xs.some(x => String(x || '').toLowerCase().includes(Q.toLowerCase()));
 const isCall = c => c.ch === 'Call' && c.out !== 'Resolved';
 const connected = c => c.out !== 'Not reachable';
@@ -160,7 +165,7 @@ const hms = s => !s ? '–' : s < 600 ? talk(s) : s < 3600 ? Math.round(s / 60) 
 function stats(a) {
   const r = a.report || {}, calls = (r.calls || []).map(fixRes).filter(c => isCall(c) && inPer(c.d)), con = calls.filter(connected);
   const ords = (r.orders || []).filter(o => inPer(o.date) && !DEAD.includes(o.status));
-  const fs = r.farmers || [], q = r.queue || {};
+  const fs = r.farmers || [], q = liveQ(a);
   const timed = con.filter(c => csec(c)), talkSec = timed.reduce((t, c) => t + csec(c), 0);
   return {calls: calls.length, con: con.length, timed: timed.length, talkSec, avgTalk: timed.length ? Math.round(talkSec / timed.length) : 0, contacts: (r.calls || []).filter(c => inPer(c.d)).length, orders: ords.length, value: ords.reduce((t, o) => t + (o.value || 0), 0),
     pops: (r.pops || []).filter(p => inPer(p.on)).length, farmers: fs.length, popReady: fs.filter(f => f.pop).length,
@@ -233,7 +238,7 @@ function vOverview() {
   <section class="card" style="margin-top:18px"><h2>Agronomists <small>${perLabel()}</small></h2>
    ${hid ? `<p class="rm" style="margin:2px 0 8px">Showing only agronomists who made calls on this day · ${hid} with no calls hidden</p>` : ''}
    ${SA.length ? `<div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Calls</th><th class="n">Connected</th><th class="n">Talk time</th><th class="n">Orders</th><th class="n">Value</th><th class="n">POPs filled</th><th class="n">Farmers</th><th class="n">Queue now</th><th class="n">Overdue</th><th>Last saved</th><th></th></tr></thead><tbody>
-   ${SA.map(({a, s}) => { const tgt = (a.report && a.report.today === TODAY && a.report.queue && a.report.queue.total) || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
+   ${SA.map(({a, s}) => { const tgt = liveQ(a).total || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
      <td class="n num"><b>${s.calls}</b>${PER === 'today' && tgt ? `<div class="meter" title="Today's queue: ${tgt} farmers"><i style="width:${Math.min(100, 100 * s.calls / tgt)}%"></i></div><span class="rm">of ${tgt}</span>` : ''}</td>
      <td class="n num">${s.con}</td><td class="n num">${s.timed ? `<b>${hms(s.talkSec)}</b><div class="rm">avg ${talk(s.avgTalk)} a call</div>` : '<span class="rm">–</span>'}</td><td class="n num">${s.orders}</td><td class="n num">${rupee(s.value)}</td><td class="n num">${s.pops}</td>
      <td class="n num">${s.farmers}<div class="rm">${s.farmers ? Math.round(100 * s.popReady / s.farmers) + '% POP ready' : ''}</div></td>
@@ -471,7 +476,7 @@ function render() {
   if (!DATA) return;
   $('today').textContent = new Date().toLocaleDateString('en-IN', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
   $('who').textContent = DATA.me.name;
-  const badge = {team: USERS.filter(u => u.role === 'agronomist' && u.active).length, callbacks: AGS().reduce((t, a) => t + ((a.report && a.report.queue && a.report.queue.overdue) || 0), 0), chat: window.GDChat ? GDChat.unread() : 0};
+  const badge = {team: USERS.filter(u => u.role === 'agronomist' && u.active).length, callbacks: AGS().reduce((t, a) => t + (liveQ(a).overdue || 0), 0), chat: window.GDChat ? GDChat.unread() : 0};
   $('tabs').innerHTML = TABS.map(([k, l]) => `<button class="tab" type="button" data-tab="${k}"${VIEW === k ? ' aria-current="page"' : ''}>${l}${badge[k] ? `<b>${badge[k]}</b>` : ''}</button>`).join('');
   const y = window.scrollY, foc = document.activeElement && document.activeElement.id, pos = foc === 'q' ? document.activeElement.selectionStart : null;
   $('view').innerHTML = ({overview: vOverview, calls: vCalls, orders: vOrders, farmers: vFarmers, lists: vLists, callbacks: vCallbacks, team: vTeam, chat: () => '<section class="card" id="chatroot" style="margin-top:14px"></section>'})[VIEW]();
