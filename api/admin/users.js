@@ -34,6 +34,29 @@ module.exports = route(async (req, res) => {
   // state.adminClear = {at, day}. The desk clears everything set before that moment when it opens, and every
   // save keeps the mark, so a tab opened earlier cannot bring them back. Nothing else on the desk changes.
   // {action:'clearedLog'} → everything the clear tool removed (copy kept in the audit log), newest clear first
+  // {action:'queueAll'} → every agronomist's callbacks, undecided and pending calls: open now, cleared by the admin, and done / closed
+  if (b.action === 'queueAll') {
+    const { openItems, istDay } = require('../../lib/clear-queue');
+    const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
+    const today = istDay(new Date());
+    const { rows } = await query(`SELECT u.id, u.name, s.state, s.report FROM users u LEFT JOIN desk_state s ON s.user_id = u.id WHERE u.role = 'agronomist' ORDER BY u.name`);
+    const agronomists = rows.map(r => {
+      const S = r.state || {}, fo = S.fup && typeof S.fup === 'object' ? S.fup : {}, C = S.adminClear && S.adminClear.at ? S.adminClear : null;
+      const U = JSON.parse(JSON.stringify(S)); U.fup = U.fup || {};   // the desk as before any admin clear
+      Object.values(U.fup).forEach(o => { if (o && o.cleared) { delete o.status; delete o.cleared } });
+      arr(U.undecided).forEach(u => { if (u.cleared) u.closed = false });
+      arr(U.uploads).forEach(u => { if (u.cleared || (C && u.removed && u.at && istDay(u.at) < C.day)) u.removed = false });
+      const types = C ? (C.types || ['Callback', 'Undecided', 'Pending call']) : [];
+      const items = openItems(U, r.report || {}, C ? C.day : today).map(x => Object.assign({ status: types.includes(x.type) ? 'Cleared by admin' : 'Open' }, x));
+      const nm = {}; items.forEach(x => { nm[x.f] = { name: x.name, phone: x.phone, village: x.village } });
+      arr(r.report && r.report.farmers).forEach(f => { nm[f.id] = nm[f.id] || { name: f.name, phone: f.phone, village: f.village } });
+      arr(S.uploads).forEach(u => arr(u.farmers).forEach(f => { nm[f.id] = nm[f.id] || { name: f.name, phone: f.phone, village: f.village } }));
+      arr(S.newFup).forEach(x => { const o = fo[x.id] || {}; if (o.status === 'done' && !o.cleared) items.push(Object.assign({ status: 'Done', type: 'Callback', f: x.f, due: o.due || x.due || '', time: x.time || '', note: x.why || '', since: /^N\d+$/.test(x.id) ? istDay(+x.id.slice(1)) : '' }, nm[x.f] || {})) });
+      arr(S.undecided).forEach(u => { if ((u.closed && !u.cleared) || u.ni) items.push(Object.assign({ status: u.ni ? 'Not interested' : 'Closed', type: 'Undecided', f: u.f, due: u.back || '', time: '', note: u.note || u.why || '', since: u.at || '' }, nm[u.f] || {})) });
+      return { id: r.id, name: r.name, items };
+    });
+    return send(res, 200, { today, agronomists });
+  }
   if (b.action === 'clearedLog') {
     const { rows } = await query(`SELECT at, detail FROM audit_log WHERE action = 'queue_cleared' ORDER BY at DESC LIMIT 200`);
     return send(res, 200, { clears: rows.map(r => ({ at: r.at, agronomist: r.detail && r.detail.agronomist, name: r.detail && r.detail.name, types: r.detail && r.detail.mark && r.detail.mark.types, items: (r.detail && r.detail.items) || [] })) });

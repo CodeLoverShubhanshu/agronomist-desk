@@ -467,6 +467,7 @@ function clearCard(A) {
      ${P.agronomists.map(a => `<tr><td>${esc(a.name)}</td><td class="n num">${cnt(a.items, 'Callback')}</td><td class="n num">${cnt(a.items, 'Undecided')}</td><td class="n num">${cnt(a.items, 'Pending call')}</td><td class="n num"><b>${a.items.length}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
    ${CLR.done ? `<p class="note ok" style="margin-top:10px">${CLR.done}</p>` : ''}
    <p class="rm" style="margin:10px 0 0">Already cleared? <button class="lk" type="button" data-clrlog>Download everything cleared so far</button> (all agronomists, from the audit log copy)</p>
+   <p class="rm" style="margin:6px 0 0"><button class="btn ghost" type="button" data-qall>Download all callbacks, undecided and pending calls (all agronomists)</button> open now, cleared, done and closed, straight from the database</p>
    <div class="acts" style="margin-top:10px"><button class="btn ghost" type="button" data-clrcsv${CLR.sel.size && CLR.types.size && !CLR.busy ? '' : ' disabled'}>1. Download CSV</button>
     <button class="btn warn" type="button" data-clrgo${P && P.ids === clrKey() && !CLR.busy ? '' : ' disabled'}>2. Clear them from the desks</button></div>
    ${P && P.ids !== clrKey() ? '<p class="rm">The selection changed. Download the CSV again before clearing.</p>' : ''}</section>`;
@@ -507,6 +508,15 @@ document.addEventListener('click', async e => {
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
+  if (t.hasAttribute('data-qall')) {
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'queueAll'})});
+      const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
+      const H = ['Agronomist', 'Type', 'Status', 'Farmer', 'Phone', 'Village', 'Due / back on / list day', 'Time', 'Why / note', 'Set on', 'List'];
+      const R = j.agronomists.flatMap(a => a.items.map(x => [a.name, x.type, x.status, x.name || '', x.phone || '', x.village || '', x.due, x.time, x.note, x.since, x.list || '']));
+      const blob = new Blob(['\ufeff' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
+      const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `gramik-all-callbacks-undecided-pending-${TODAY}.csv`; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove() }, 500);
+      toast(R.length + ' rows · ' + j.agronomists.filter(a => a.items.length).length + ' agronomists') } catch (x) { toast(x.message) }
+    return }
   if (t.hasAttribute('data-clrlog')) {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearedLog'})});
       if (!j.clears.length) return toast('Nothing has been cleared yet');
