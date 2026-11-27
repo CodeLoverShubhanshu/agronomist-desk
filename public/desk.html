@@ -3663,7 +3663,9 @@ function deskReport() {
     undecided: S.undecided.filter(u => !u.closed).map(u => ({f: u.f, name: nm(u.f), at: u.at, back: u.back, ni: !!u.ni, note: u.note || ''})),
     pops: Object.entries(S.prof).map(([id, p]) => ({f: id, name: nm(id), on: p.on || '', crop: p.crop, variety: p.variety || '', sow: p.sow || ''})),
     queue: {total: Q.length, pending: Q.filter(r => r.st !== 'done').length, done: Q.filter(r => r.st === 'done').length, high: Q.filter(r => r.st !== 'done' && r.pri === 'high').length,
-      needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length, callbacksDue: fu.filter(x => x.due <= TODAY).length, overdue: fu.filter(x => x.due < TODAY).length},
+      needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length,
+      todayPending: Q.filter(r => r.st === 'list' && r.upDay === TODAY).length,
+      todayTotal: new Set(S.uploads.filter(u => !u.removed && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid))).size, callbacksDue: fu.filter(x => x.due <= TODAY).length, overdue: fu.filter(x => x.due < TODAY).length},
     recStats: S.recStats
   };
 }

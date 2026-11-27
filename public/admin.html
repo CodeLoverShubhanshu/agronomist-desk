@@ -169,7 +169,7 @@ function stats(a) {
   const timed = con.filter(c => csec(c)), talkSec = timed.reduce((t, c) => t + csec(c), 0);
   return {calls: calls.length, con: con.length, timed: timed.length, talkSec, avgTalk: timed.length ? Math.round(talkSec / timed.length) : 0, contacts: (r.calls || []).filter(c => inPer(c.d)).length, orders: ords.length, value: ords.reduce((t, o) => t + (o.value || 0), 0),
     pops: (r.pops || []).filter(p => inPer(p.on)).length, farmers: fs.length, popReady: fs.filter(f => f.pop).length,
-    lists: (r.uploads || []).filter(u => inPer(u.at)).length, pending: q.pending || 0, overdue: q.overdue || 0, due: q.callbacksDue || 0, needPop: q.needPop || 0,
+    lists: (r.uploads || []).filter(u => inPer(u.at)).length, pending: q.todayPending || 0, overdue: q.overdue || 0, due: q.callbacksDue || 0, needPop: q.needPop || 0,
     callsToday: (r.calls || []).filter(c => isCall(c) && c.d === TODAY).length};
 }
 
@@ -232,13 +232,13 @@ function vOverview() {
     <div class="kpi g"><span>Orders from calls</span><b class="num">${to}</b><small>${tcon ? Math.round(100 * to / tcon) + '% of connected calls' : '–'}</small></div>
     <div class="kpi g"><span>Order value</span><b class="num">${rupee(T('value'))}</b><small>excl. cancelled / returned</small></div>
     <div class="kpi v"><span>POPs filled on calls</span><b class="num">${T('pops')}</b><small>crop details completed</small></div>
-    <div class="kpi w"><span>In call queues now</span><b class="num">${T('pending')}</b><small>${T('needPop')} need crop details</small></div>
+    <div class="kpi w"><span>Queue now</span><b class="num">${T('pending')}</b><small>from today's uploaded lists, still to call</small></div>
     <div class="kpi r"><span>Callbacks overdue</span><b class="num">${T('overdue')}</b><small>${T('due')} due today or earlier</small></div>
   </div>
   <section class="card" style="margin-top:18px"><h2>Agronomists <small>${perLabel()}</small></h2>
    ${hid ? `<p class="rm" style="margin:2px 0 8px">Showing only agronomists who made calls on this day · ${hid} with no calls hidden</p>` : ''}
-   ${SA.length ? `<div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Calls</th><th class="n">Connected</th><th class="n">Talk time</th><th class="n">Orders</th><th class="n">Value</th><th class="n">POPs filled</th><th class="n">Farmers</th><th class="n">Queue now</th><th class="n">Overdue</th><th>Last saved</th><th></th></tr></thead><tbody>
-   ${SA.map(({a, s}) => { const tgt = liveQ(a).total || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
+   ${SA.length ? `<div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Calls</th><th class="n">Connected</th><th class="n">Talk time</th><th class="n">Orders</th><th class="n">Value</th><th class="n">POPs filled</th><th class="n">Farmers</th><th class="n" title="Farmers from lists uploaded today, not called yet">Queue now</th><th class="n">Overdue</th><th>Last saved</th><th></th></tr></thead><tbody>
+   ${SA.map(({a, s}) => { const tgt = liveQ(a).todayTotal || 0; return `<tr><td><div class="who"><b>${esc(a.name)}</b><span>${esc(a.username)} · ${esc(a.hub || '')}${a.active ? '' : ' · ' + 'switched off'}</span></div></td>
      <td class="n num"><b>${s.calls}</b>${PER === 'today' && tgt ? `<div class="meter" title="Today's queue: ${tgt} farmers"><i style="width:${Math.min(100, 100 * s.calls / tgt)}%"></i></div><span class="rm">of ${tgt}</span>` : ''}</td>
      <td class="n num">${s.con}</td><td class="n num">${s.timed ? `<b>${hms(s.talkSec)}</b><div class="rm">avg ${talk(s.avgTalk)} a call</div>` : '<span class="rm">–</span>'}</td><td class="n num">${s.orders}</td><td class="n num">${rupee(s.value)}</td><td class="n num">${s.pops}</td>
      <td class="n num">${s.farmers}<div class="rm">${s.farmers ? Math.round(100 * s.popReady / s.farmers) + '% POP ready' : ''}</div></td>
