@@ -33,6 +33,11 @@ module.exports = route(async (req, res) => {
   // dry: only list them (for the CSV). Otherwise the same list is kept in the audit log and the desk is marked:
   // state.adminClear = {at, day}. The desk clears everything set before that moment when it opens, and every
   // save keeps the mark, so a tab opened earlier cannot bring them back. Nothing else on the desk changes.
+  // {action:'clearedLog'} → everything the clear tool removed (copy kept in the audit log), newest clear first
+  if (b.action === 'clearedLog') {
+    const { rows } = await query(`SELECT at, detail FROM audit_log WHERE action = 'queue_cleared' ORDER BY at DESC LIMIT 200`);
+    return send(res, 200, { clears: rows.map(r => ({ at: r.at, agronomist: r.detail && r.detail.agronomist, name: r.detail && r.detail.name, types: r.detail && r.detail.mark && r.detail.mark.types, items: (r.detail && r.detail.items) || [] })) });
+  }
   if (b.action === 'clearQueue') {
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean);
     if (!ids.length) return send(res, 400, { error: 'Pick at least one agronomist.' });

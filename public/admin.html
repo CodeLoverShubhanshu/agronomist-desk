@@ -466,6 +466,7 @@ function clearCard(A) {
    ${P ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th>Agronomist</th><th class="n">Callbacks</th><th class="n">Undecided</th><th class="n">Pending calls</th><th class="n">Total</th></tr></thead><tbody>
      ${P.agronomists.map(a => `<tr><td>${esc(a.name)}</td><td class="n num">${cnt(a.items, 'Callback')}</td><td class="n num">${cnt(a.items, 'Undecided')}</td><td class="n num">${cnt(a.items, 'Pending call')}</td><td class="n num"><b>${a.items.length}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
    ${CLR.done ? `<p class="note ok" style="margin-top:10px">${CLR.done}</p>` : ''}
+   <p class="rm" style="margin:10px 0 0">Already cleared? <button class="lk" type="button" data-clrlog>Download everything cleared so far</button> (all agronomists, from the audit log copy)</p>
    <div class="acts" style="margin-top:10px"><button class="btn ghost" type="button" data-clrcsv${CLR.sel.size && CLR.types.size && !CLR.busy ? '' : ' disabled'}>1. Download CSV</button>
     <button class="btn warn" type="button" data-clrgo${P && P.ids === clrKey() && !CLR.busy ? '' : ' disabled'}>2. Clear them from the desks</button></div>
    ${P && P.ids !== clrKey() ? '<p class="rm">The selection changed. Download the CSV again before clearing.</p>' : ''}</section>`;
@@ -506,6 +507,14 @@ document.addEventListener('click', async e => {
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
+  if (t.hasAttribute('data-clrlog')) {
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearedLog'})});
+      if (!j.clears.length) return toast('Nothing has been cleared yet');
+      const seen = new Set(), ag = [];
+      j.clears.forEach(c => { const items = c.items.filter(x => { const k = c.agronomist + '|' + x.type + '|' + x.f + '|' + x.due + '|' + x.note; if (seen.has(k)) return false; seen.add(k); return true });
+        ag.push({name: c.name + ' (cleared ' + new Date(c.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) + ')', items}) });
+      clrCsv({agronomists: ag}); toast(ag.reduce((t, a) => t + a.items.length, 0) + ' rows from ' + new Set(j.clears.map(c => c.name)).size + ' agronomists') } catch (x) { toast(x.message) }
+    return }
   if (t.hasAttribute('data-clrgo')) { const ids = [...CLR.sel]; CLR.busy = true; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types]})}); const n = j.agronomists.reduce((s, a) => s + a.items.length, 0);
       CLR.done = `Cleared ${n} (${[...CLR.types].map(t => t.toLowerCase() + 's').join(', ')}) from ${j.agronomists.map(a => esc(a.name)).join(', ')}. Their desks show this the next time they open or refresh.`; CLR.prev = null; CLR.sel = new Set() } catch (x) { toast(x.message) }
