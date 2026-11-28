@@ -102,6 +102,8 @@ details.danger{border-top:1px dashed var(--line);padding-top:10px}details.danger
 .msel>summary::-webkit-details-marker{display:none}.msel>summary::after{content:'▾';position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
 .msel .mlist{position:absolute;z-index:30;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px 10px;max-height:320px;overflow:auto;min-width:240px;display:flex;flex-direction:column;gap:4px}
 .msel .mlist .ck{display:flex;gap:8px;align-items:center;white-space:nowrap;font-size:14.5px}
+
+.cpy{font:600 12px var(--body,inherit);border:1px solid var(--line);background:#fff;color:var(--green,#2B5E45);border-radius:6px;padding:1px 7px;margin-left:4px;cursor:pointer;vertical-align:1px}.cpy:hover{background:#E4F1E9}
 </style>
 </head>
 <body>
@@ -194,7 +196,9 @@ function agSel() { return `<select id="agf" aria-label="Agronomist"><option valu
 function filters(extra = '', csv = '') { return `<div class="filters">${agSel()}<input type="search" id="q" placeholder="Search farmer, phone, product…" value="${esc(Q)}">${extra}<span class="sp"></span>${csv ? `<button class="btn ghost" type="button" data-csv="${csv}">Download CSV</button>` : ''}</div>` }
 function head(t, p) { return `<div class="head"><div><h1>${t}</h1><p>${p}</p></div>${perSeg()}</div>` }
 const maskPh = p => { const d = String(p || '').replace(/\D/g, ''); return d.length > 4 ? 'X'.repeat(d.length - 4) + d.slice(-4) : String(p || '') };
-const who = (n, ph) => `<div class="who"><b>${esc(n || 'Farmer')}</b><span class="num">${esc(maskPh(ph))}</span></div>`;
+const who = (n, ph) => `<div class="who"><b>${esc(n || 'Farmer')}</b><span class="num">${esc(maskPh(ph))}${ph ? ` <button class="cpy" type="button" data-cp="${esc(ph)}" title="Copy number" aria-label="Copy number">Copy</button>` : ''}</span></div>`;
+/* the number stays masked on screen; Copy puts the full number on the clipboard */
+async function copyText(t, msg) { try { await navigator.clipboard.writeText(t) } catch (e) { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy') } catch (x) {} a.remove() } toast(msg) }
 /* only three call outcomes: Callback, Undecided, Order placed. Not reachable sits under Callback, Not interested under Undecided */
 const BUSYR = ['Busy, asked to call later', "Didn't pick up", 'Switched off / not reachable', 'Call cut / network issue'];
 const outMain = o => o === 'Not reachable' ? 'Callback' : o === 'Not interested' ? 'Undecided' : o === 'Ordered' ? 'Order placed' : o || '';
@@ -321,7 +325,7 @@ function vFarmers() {
     ${[...dists, ...(DC['-'] ? ['-'] : [])].map(d => `<label class="ck"><input type="checkbox" data-dist="${esc(d)}"${DISTF.has(d) ? ' checked' : ''}> ${esc(dl(d))} <span class="rm">(${DC[d]})</span></label>`).join('')}</div></details>`;
   return `<div class="head"><div><h1>Farmers</h1><p>Every farmer on the agronomist desks, with crop, stage and POP status (all time)</p></div></div>
   <section class="card" style="margin-top:14px">${filters(`<select id="outf" aria-label="POP status"><option value="">All farmers</option><option value="act"${OUTF === 'act' ? ' selected' : ''}>Active farmers</option><option value="ready"${OUTF === 'ready' ? ' selected' : ''}>POP ready</option><option value="need"${OUTF === 'need' ? ' selected' : ''}>Crop details missing</option></select>${dsel}`, 'farmers')}
-   <p class="rm" style="margin:0 0 6px">${L.length} farmers${picked.length ? ' in ' + picked.map(dl).map(esc).join(', ') : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
+   <p class="rm" style="margin:0 0 6px">${L.length ? `<button class="btn ghost sm" type="button" data-cpall style="float:right">Copy ${new Set(L.map(f => f.phone).filter(Boolean)).size} numbers</button>` : ''}${L.length} farmers${picked.length ? ' in ' + picked.map(dl).map(esc).join(', ') : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
    ${L.length ? `<div class="tw"><table><thead><tr><th>Farmer</th><th>Agronomist</th><th>Place</th><th>Field / cattle</th><th>Crop</th><th>Stage (POP)</th><th class="n">Acres</th><th>From list</th></tr></thead><tbody>
    ${L.slice(0, 800).map(f => `<tr><td>${who(f.name, f.phone)}</td><td>${esc(f.ag.name)}${f.others.length ? `<div>${chip('warm', 'Also with ' + f.others.join(', '))}</div>` : ''}</td><td>${esc(f.village)}<div class="rm">${esc(f.district)} ${esc(f.pin || '')}</div></td>
      <td>${f.kind.type ? chip(f.kind.type === 'Field' ? 'ok' : f.kind.type === 'Cattle' ? 'warm' : 'violet', f.kind.type) + (f.kind.n ? `<div class="rm">${f.kind.n} cattle</div>` : '') : '<span class="rm">–</span>'}</td>
@@ -524,6 +528,8 @@ document.addEventListener('click', async e => {
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
+  if (t.dataset.cp) { e.stopPropagation(); return copyText(t.dataset.cp, 'Number copied: ' + maskPh(t.dataset.cp)) }
+  if (t.hasAttribute('data-cpall')) { const P = [...new Set(farmerRows().map(f => f.phone).filter(Boolean))]; return copyText(P.join('\n'), P.length + ' numbers copied (one per line)') }
   if (t.hasAttribute('data-distall')) { DISTF = new Set(); DOPEN = false; return render() }
   if (t.hasAttribute('data-qall')) {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'queueAll'})});
