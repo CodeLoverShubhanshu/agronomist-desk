@@ -97,6 +97,11 @@ details.danger{border-top:1px dashed var(--line);padding-top:10px}details.danger
 .load{padding:60px 16px;text-align:center;color:var(--muted)}
 .list{list-style:none;margin:0;padding:0}.list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #ECF0ED;font-size:14px}.list li:first-child{border-top:0}
 @media (max-width:820px){.top{flex-direction:column;align-items:stretch}}
+
+.msel{position:relative;display:inline-block}.msel>summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 30px 8px 12px;background:#fff;min-width:170px;font-size:14.5px;position:relative}
+.msel>summary::-webkit-details-marker{display:none}.msel>summary::after{content:'▾';position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.msel .mlist{position:absolute;z-index:30;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px 10px;max-height:320px;overflow:auto;min-width:240px;display:flex;flex-direction:column;gap:4px}
+.msel .mlist .ck{display:flex;gap:8px;align-items:center;white-space:nowrap;font-size:14.5px}
 </style>
 </head>
 <body>
@@ -136,7 +141,7 @@ async function api(path, opt = {}) {
 
 /* ---------- state ---------- */
 let CLR = {sel: new Set(), types: new Set(['Callback', 'Pending call']), prev: null, busy: false, done: null};   // clear callbacks / undecided / pending calls
-let DISTF = '';   // Farmers: district filter ('' all, '-' not known)
+let DISTF = new Set(), DOPEN = false;   // Farmers: districts picked (empty = all, '-' = not known); DOPEN keeps the list open while ticking
 const distKey = d => String(d || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
 const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
@@ -303,17 +308,20 @@ function farmerRows() {
   const L = rows('farmers'), byPh = {};
   AGS().forEach(a => ((a.report && a.report.farmers) || []).forEach(f => { if (f.phone) (byPh[f.phone] = byPh[f.phone] || new Set()).add(a.name) }));
   return L.filter(f => qMatch(f.name, f.phone, f.village, f.district, f.crop, f.variety, f.ag.name) && (!OUTF || (OUTF === 'act' ? !!farmKind(f).type : OUTF === 'ready' ? f.pop : !f.pop))
-    && (!DISTF || (DISTF === '-' ? !distKey(f.district) : distKey(f.district) === DISTF)))
+    && (!DISTF.size || DISTF.has(distKey(f.district) || '-')))
     .map(f => Object.assign(f, {kind: farmKind(f), others: f.phone && byPh[f.phone] ? [...byPh[f.phone]].filter(n => n !== f.ag.name) : []}));
 }
 function vFarmers() {
   const L = farmerRows(), DC = {};
   rows('farmers').forEach(f => { const k = distKey(f.district) || '-'; DC[k] = (DC[k] || 0) + 1 });
   const dists = Object.keys(DC).filter(k => k !== '-').sort();
-  const dsel = `<select id="distf" aria-label="District"><option value="">All districts</option>${dists.map(d => `<option value="${esc(d)}"${DISTF === d ? ' selected' : ''}>${esc(d)} (${DC[d]})</option>`).join('')}${DC['-'] ? `<option value="-"${DISTF === '-' ? ' selected' : ''}>District not known (${DC['-']})</option>` : ''}</select>`;
+  const dl = k => k === '-' ? 'District not known' : k, picked = [...DISTF];
+  const dsel = `<details class="msel" id="distd"${DOPEN ? ' open' : ''}><summary>${picked.length ? (picked.length <= 2 ? picked.map(dl).map(esc).join(', ') : picked.length + ' districts') : 'All districts'}</summary>
+    <div class="mlist">${picked.length ? '<button class="lk" type="button" data-distall>Show all districts</button>' : ''}
+    ${[...dists, ...(DC['-'] ? ['-'] : [])].map(d => `<label class="ck"><input type="checkbox" data-dist="${esc(d)}"${DISTF.has(d) ? ' checked' : ''}> ${esc(dl(d))} <span class="rm">(${DC[d]})</span></label>`).join('')}</div></details>`;
   return `<div class="head"><div><h1>Farmers</h1><p>Every farmer on the agronomist desks, with crop, stage and POP status (all time)</p></div></div>
   <section class="card" style="margin-top:14px">${filters(`<select id="outf" aria-label="POP status"><option value="">All farmers</option><option value="act"${OUTF === 'act' ? ' selected' : ''}>Active farmers</option><option value="ready"${OUTF === 'ready' ? ' selected' : ''}>POP ready</option><option value="need"${OUTF === 'need' ? ' selected' : ''}>Crop details missing</option></select>${dsel}`, 'farmers')}
-   <p class="rm" style="margin:0 0 6px">${L.length} farmers${DISTF ? ' in ' + esc(DISTF === '-' ? 'district not known' : DISTF) : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
+   <p class="rm" style="margin:0 0 6px">${L.length} farmers${picked.length ? ' in ' + picked.map(dl).map(esc).join(', ') : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
    ${L.length ? `<div class="tw"><table><thead><tr><th>Farmer</th><th>Agronomist</th><th>Place</th><th>Field / cattle</th><th>Crop</th><th>Stage (POP)</th><th class="n">Acres</th><th>From list</th></tr></thead><tbody>
    ${L.slice(0, 800).map(f => `<tr><td>${who(f.name, f.phone)}</td><td>${esc(f.ag.name)}${f.others.length ? `<div>${chip('warm', 'Also with ' + f.others.join(', '))}</div>` : ''}</td><td>${esc(f.village)}<div class="rm">${esc(f.district)} ${esc(f.pin || '')}</div></td>
      <td>${f.kind.type ? chip(f.kind.type === 'Field' ? 'ok' : f.kind.type === 'Cattle' ? 'warm' : 'violet', f.kind.type) + (f.kind.n ? `<div class="rm">${f.kind.n} cattle</div>` : '') : '<span class="rm">–</span>'}</td>
@@ -505,15 +513,18 @@ async function load(quiet) {
     DATA = o; USERS = u.users; if (g) USAGE = g; TODAY = localISO(new Date()); render();
   } catch (e) { if (!quiet) $('view').innerHTML = `<section class="card"><h2>Could not load</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="location.reload()">Try again</button></section>` }
 }
+document.addEventListener('toggle', e => { if (e.target.id === 'distd') DOPEN = e.target.open }, true);
+document.addEventListener('click', e => { const d = document.getElementById('distd'); if (d && d.open && !d.contains(e.target)) { d.open = false; DOPEN = false } });
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-tab]'); if (!t) return;
-  if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = ''; MSG = null; render(); window.scrollTo(0, 0); return }
+  if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = new Set(); DOPEN = false; MSG = null; render(); window.scrollTo(0, 0); return }
   if (t.dataset.per) { PER = t.dataset.per; return render() }
   if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
   if (t.dataset.csv) return csv(t.dataset.csv);
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
+  if (t.hasAttribute('data-distall')) { DISTF = new Set(); DOPEN = false; return render() }
   if (t.hasAttribute('data-qall')) {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'queueAll'})});
       const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
@@ -561,7 +572,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
-  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'distf') { DISTF = e.target.value; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
+  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
