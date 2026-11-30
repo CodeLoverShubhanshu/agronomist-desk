@@ -292,6 +292,10 @@ tr.rec td{background:#F1F8F3}
 .okinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .okind{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--line);border-top:4px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff;cursor:pointer;min-height:76px}
 .okind b{font-size:16px}.okind span{font-size:13px;color:var(--muted)}.okind:hover{background:var(--soft)}.okind:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.needbox{margin-top:12px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;background:var(--soft)}
+.needadd{display:flex;gap:8px;align-items:center;margin-top:6px}.needadd input[type=text]{flex:1;min-width:0}.needadd input[type=number]{width:72px}
+.needadd input{font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
+.needc{display:inline-flex;gap:6px;align-items:center}.needc .lk{padding:0 2px;font-size:13px}
 .omodes{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:4px 0 12px}
 .omode{display:flex;flex-direction:column;gap:1px;align-items:flex-start;text-align:left;border:0;background:#fff;padding:11px 14px;cursor:pointer;border-bottom:3px solid transparent}
 .omode+.omode{border-left:1px solid var(--line)}.omode b{font-size:16px}.omode span{font-size:12.5px;color:var(--muted)}.omode:hover{background:var(--soft)}
@@ -3211,7 +3215,7 @@ const upOf = id => S.uploads.filter(u => u.rows.some(x => x.fid === id));
 let OUT = null;
 const OKIND = [['order', 'Order placed', 'Goes to Orders · service team handles delivery'], ['callback', 'Callback', 'Comes back to you on the date you set'], ['undecided', 'Undecided', 'Closed now · back in the call queue after a few days']];
 const OREASONS = {
-  callback: ['Not ordered yet', 'Wants time to think', 'Busy, asked to call later', 'Discussing with family', 'Waiting for the next crop stage', 'Waiting for money / payment', 'Wants price or product details', 'Product out of stock', 'Other'],
+  callback: ['Not ordered yet', 'Needs a product (add below)', 'Wants time to think', 'Busy, asked to call later', 'Discussing with family', 'Waiting for the next crop stage', 'Waiting for money / payment', 'Wants price or product details', 'Product out of stock', 'Other'],
   undecided: ['Price feels high', 'Buys from the local shop', 'Not sure the product will work', 'Will decide after seeing the crop', 'Money not available now', 'Needs family approval', 'Other']};
 /* Not connected → Not interested: closed, never back in the call queue */
 const NI_REASONS = ['Price feels high', 'Buys from the local shop', 'Already bought elsewhere', 'Does not trust new products', 'No crop / not farming now', 'Not the decision maker', 'Wrong number / not a farmer', 'Other'];
@@ -3265,7 +3269,7 @@ function openOutcome(id) {
   OUT = {fid: id, kind: pre ? 'order' : '', topic: r.needPop ? 'Other' : 'Crop problem', note: '', interest: rt.interest, trust: rt.trust, purpose: r.purpose, fu: r.fu || null,
     preOrder: pre, lines: bk.length ? bk.map(([p, n]) => ({p, n, on: true})) : top.map((x, i) => ({p: x.product, n: packs, on: i === 0})), pref: '',
     cbDate: addDays(TODAY, 1), cbTime: '', calM: addDays(TODAY, 1).slice(0, 7), cbWhy: r.purpose || '', back: 3, err: '',
-    mode: pre || bk.length ? 'c' : 'nc', nck: 'busy', bWhy: BUSY_WHY[0], niWhy: NI_REASONS[0], niNote: ''};   /* Not connected is the default; an order made during the call opens Connected */
+    mode: pre || bk.length ? 'c' : 'nc', nck: 'busy', need: bk.map(([p, n]) => ({p, n})), needQ: '', needN: 1, bWhy: BUSY_WHY[0], niWhy: NI_REASONS[0], niNote: ''};   /* Not connected is the default; an order made during the call opens Connected */
   renderOutcome();
 }
 function renderOutcome() {
@@ -3277,7 +3281,8 @@ function renderOutcome() {
     : o.kind === 'callback' ? `<div class="cbcal"><div>${calGrid(o.calM, o.cbDate, 'ocbday')}</div><div class="rsd"><span class="lbl2">Call back on</span><b class="cbsel">${fmt(o.cbDate)} · ${wkd(o.cbDate)}</b><span class="rsn ${loadCls(cbN + 1)}">${cbN} callback${cbN === 1 ? '' : 's'} already that day${o.cbDate === TODAY && cbOver() ? ' (' + cbOver() + ' overdue)' : ''}</span>
         ${cbTimes(o)}
         <label class="ck ntf"><input type="checkbox" id="o-cbnotify"${o.cbNotify ? ' checked' : ''}${o.cbTime ? '' : ' disabled'}> ${o.cbTime ? 'Notify me at ' + esc(o.cbTime) + ' on ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + ' (a reminder pops up on the desk)' : 'Notify me (pick a time first)'}</label>
-        <label class="field"><span>What to talk about next time</span><input type="text" id="o-cbw" value="${esc(o.cbWhy)}"></label></div></div>`
+        <label class="field"><span>What to talk about next time</span><input type="text" id="o-cbw" value="${esc(o.cbWhy)}"></label></div></div>
+      ${needBox(o)}`
     : o.kind === 'undecided' && o.topic === 'Not interested' ? `<p class="note">Not interested: this farmer will <b>not</b> come back into the call queue. They are listed under Undecided as Not interested.</p>`
     : o.kind === 'undecided' ? `<div class="form"><label class="field"><span>Back in the call queue after</span><select id="o-back">${[2, 3, 5, 7, 14].map(n => `<option value="${n}"${+o.back === n ? ' selected' : ''}>${n} days (${fmt(addDays(TODAY, n))})</option>`).join('')}</select></label></div>` : '';
   const why = reasons.length ? `<div class="form"><label class="field"><span>${o.kind === 'callback' ? 'Reason for callback' : 'Why undecided'}</span><select id="o-topic">${reasons.map(t => `<option${t === o.topic ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -3304,9 +3309,19 @@ function renderOutcome() {
    <div class="acts"><button class="btn" data-act="osave"${o.kind ? '' : ' disabled'}>Save and complete call</button></div></div>`;
   el.hidden = false; $('scrim').hidden = false;
 }
+/* Callback → products the farmer needs: kept on the callback and put in the farmer's cart for the next call */
+const needList = () => [...new Set([...Object.keys(PR).filter(sold), ...CAT.cat.filter(c => c.r === 'cattle_feed' && !c.off).map(c => c.n)])].sort((a, b) => a.localeCompare(b));
+function needBox(o) {
+  return `<section class="needbox"><span class="lbl2">Products needed <span class="rm" style="text-transform:none;letter-spacing:0">(optional) · go in the farmer's cart for the next call</span></span>
+    ${o.need.length ? `<div class="chips" style="margin:6px 0">${o.need.map((x, i) => `<span class="chip blue needc">${esc(x.p)} × ${x.n}<button type="button" class="lk" data-act="oneedrm" data-i="${i}" aria-label="Remove ${esc(x.p)}">✕</button></span>`).join('')}</div>` : ''}
+    <div class="needadd"><input type="text" id="o-needp" list="needdl" placeholder="Type a product name…" value="${esc(o.needQ || '')}" autocomplete="off"><input type="number" id="o-needn" min="1" value="${o.needN || 1}" aria-label="Packs"><button type="button" class="btn ghost sm" data-act="oneedadd">Add</button></div>
+    <datalist id="needdl">${needList().map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    ${o.needErr ? `<p class="rm" style="color:var(--hot);margin:4px 0 0">${esc(o.needErr)}</p>` : ''}</section>`;
+}
 function readOutcomeForm() { const o = OUT, v = id => $(id) ? $(id).value : undefined; if ($('o-cbnotify') && !$('o-cbnotify').disabled) o.cbNotify = $('o-cbnotify').checked;
   if (v('o-topic') !== undefined) o.topic = v('o-topic'); if (v('o-note') !== undefined) o.note = v('o-note'); if (v('o-pref') !== undefined) o.pref = v('o-pref');
-  if (v('o-cbw') !== undefined) o.cbWhy = v('o-cbw'); if (v('o-back') !== undefined) o.back = +v('o-back') }
+  if (v('o-cbw') !== undefined) o.cbWhy = v('o-cbw'); if (v('o-back') !== undefined) o.back = +v('o-back');
+  if (v('o-needp') !== undefined) o.needQ = v('o-needp'); if (v('o-needn') !== undefined) o.needN = +v('o-needn') || 1 }
 function saveOutcome() {
   readOutcomeForm(); const o = OUT, f = FM[o.fid]; let msg = '';
   if (o.kind === 'callback' && (!o.cbDate || o.cbDate < TODAY)) { o.err = 'Pick a callback date from today onwards.'; return renderOutcome() }
@@ -3314,8 +3329,10 @@ function saveOutcome() {
   if (o.kind === 'order') { const picked = Object.entries(S.basket[f.id] || {}).filter(([, n]) => n > 0), oid = o.preOrder || createOrder(f, picked, null); o.topic = 'Order';
     note = (note ? note + ' · ' : '') + 'Order ' + oid; msg = 'Order ' + oid + ' sent to the service team'; S.basket[f.id] = {} }
   if (o.kind === 'callback') { const ntf = !!(o.cbNotify && o.cbTime); if (ntf) askNotifyPermission();
-    S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: o.cbDate, time: o.cbTime || '', why: o.cbWhy || o.topic || 'Call back', reason: o.topic, by: 'Agronomist'}, ntf ? {notify: true} : {}));
-    note = o.topic + (note ? ': ' + note : '') + ' · Callback ' + fmt(o.cbDate) + (o.cbTime ? ', ' + o.cbTime : ''); msg = 'Callback set for ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + (o.cbTime ? ', ' + o.cbTime : '') + (o.cbNotify && o.cbTime ? ' · reminder on' : '') }
+    const needT = o.need.length ? 'Needs: ' + o.need.map(x => x.p + (x.n > 1 ? ' × ' + x.n : '')).join(', ') : '';
+    S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: o.cbDate, time: o.cbTime || '', why: (o.cbWhy || o.topic || 'Call back') + (needT ? ' · ' + needT : ''), reason: o.topic, by: 'Agronomist'}, ntf ? {notify: true} : {}, o.need.length ? {need: o.need.map(x => ({p: x.p, n: x.n}))} : {}));
+    if (o.need.length) { const bk = S.basket[f.id] = S.basket[f.id] || {}; o.need.forEach(x => { bk[x.p] = Math.max(bk[x.p] || 0, x.n) }) }
+    note = o.topic + (note ? ': ' + note : '') + (needT ? ' · ' + needT : '') + ' · Callback ' + fmt(o.cbDate) + (o.cbTime ? ', ' + o.cbTime : ''); msg = 'Callback set for ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + (o.cbTime ? ', ' + o.cbTime : '') + (o.cbNotify && o.cbTime ? ' · reminder on' : '') }
   const notInt = o.kind === 'undecided' && o.topic === 'Not interested';
   if (o.kind === 'undecided') { S.undecided.forEach(u => { if (u.f === f.id) u.closed = true }); note = o.topic + (note ? ': ' + note : '');
     if (notInt) { S.undecided.push({f: f.id, at: TODAY, back: null, ni: true, note: note, why: o.purpose}); msg = 'Closed as not interested · will not come back into the call queue' }
@@ -3547,6 +3564,11 @@ document.addEventListener('click', ev => {
   if (a === 'onck') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.nck = t.dataset.k; return renderOutcome() }
   if (a === 'oniwhy') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; OUT.niWhy = t.dataset.k; return renderOutcome() }
   if (a === 'onisave') return niSave();
+  if (a === 'oneedadd') { readOutcomeForm(); const q = ($('o-needp').value || '').trim(), n = Math.max(1, Math.round(+$('o-needn').value || 1)), L = needList();
+    const p = L.find(x => x.toLowerCase() === q.toLowerCase()) || (q.length >= 3 ? L.filter(x => x.toLowerCase().includes(q.toLowerCase())) : []).find((x, i, A) => A.length === 1);
+    if (!p) { OUT.needQ = q; OUT.needN = n; OUT.needErr = q ? 'Pick a product from the list (start typing its name).' : 'Type a product name first.'; return renderOutcome() }
+    const ex = OUT.need.find(x => x.p === p); if (ex) ex.n = n; else OUT.need.push({p, n}); if (['Not ordered yet', 'Other'].includes(OUT.topic) || !OUT.topic) OUT.topic = 'Needs a product (add below)'; OUT.needQ = ''; OUT.needN = 1; OUT.needErr = ''; renderOutcome(); const i = $('o-needp'); if (i) i.focus(); return }
+  if (a === 'oneedrm') { readOutcomeForm(); OUT.need.splice(+t.dataset.i, 1); return renderOutcome() }
   if (a === 'gocall') { RET = {view: 'after', y: window.scrollY}; return openCall(id) }
   if (a === 'qnext') { if (CALLING && FM[CALLING]) return openCall(CALLING); const open = callQueue().filter(r => r.st !== 'done'); if (!open.length) return toast('Nobody left to call today');
     const r = open.find(z => z.f.id === QSEL) || open[0]; return openCall(r.f.id) }
