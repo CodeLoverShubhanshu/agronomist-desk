@@ -214,9 +214,13 @@ const outChip = o => chip(o === 'Ordered' ? 'ok' : o === 'Not reachable' ? 'hot'
 let USAGE = null;
 function usageCard() {
   const U = USAGE; if (!U || !U.limits) return '';
-  const L = U.limits, today = localISO(new Date()), y = +today.slice(0, 4), mo = +today.slice(5, 7), dim = new Date(y, mo, 0).getDate(), dom = +today.slice(8, 10);
-  const from = U.trackedFrom ? localISO(new Date(U.trackedFrom)) : today, start = from.slice(0, 7) === today.slice(0, 7) ? +from.slice(8, 10) : 1;
-  const daysSoFar = Math.max(1, dom - start + 1), left = dim - dom;
+  /* Neon's month runs on UTC (it resets at 5:30 am India time on the 1st), so the pace is worked out on UTC days.
+     Using India dates here showed a false "Action needed" between midnight and 5:30 am on the 1st: the whole last month looked like one day. */
+  const utc = d => new Date(d).toISOString().slice(0, 10);
+  const L = U.limits, today = utc(U.now || Date.now()), y = +today.slice(0, 4), mo = +today.slice(5, 7), dim = new Date(Date.UTC(y, mo, 0)).getUTCDate(), dom = +today.slice(8, 10);
+  const from = U.trackedFrom ? utc(U.trackedFrom) : today, start = from.slice(0, 7) === today.slice(0, 7) ? +from.slice(8, 10) : 1;
+  const nowH = new Date(U.now || Date.now()).getUTCHours() + new Date(U.now || Date.now()).getUTCMinutes() / 60;
+  const daysSoFar = Math.max(1, dom - start + nowH / 24), left = dim - dom + 1 - nowH / 24;
   const awakeH = U.days.reduce((t, d) => t + d.awakeMin, 0) / 60, cuh = awakeH * L.cu, gb = U.days.reduce((t, d) => t + d.bytes, 0) / 1e9, sto = U.storage / 1e9;
   const fmtN = (n, d) => n >= 100 ? Math.round(n) : n.toFixed(d), endD = n => fmtD(addDays(today, Math.max(0, Math.ceil(n))));
   const meter = (label, used, limit, unit, perDay, d) => {
