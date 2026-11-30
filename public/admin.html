@@ -143,6 +143,7 @@ async function api(path, opt = {}) {
 
 /* ---------- state ---------- */
 let CLR = {sel: new Set(), types: new Set(['Callback', 'Pending call']), prev: null, busy: false, done: null};   // clear callbacks / undecided / pending calls
+let FD = {k: 'call', p: '', from: '', to: ''};   // Farmers date filter: k = 'call' (last called) or 'add' (added from a list); p = '', today, yday, 7, 30, pick, none
 let DISTF = new Set(), DOPEN = false;   // Farmers: districts picked (empty = all, '-' = not known); DOPEN keeps the list open while ticking
 const distKey = d => String(d || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
@@ -311,11 +312,39 @@ function farmKind(f) {
 function farmerRows() {
   const L = rows('farmers'), byPh = {}, LC = {};
   /* last call (or visit) to each farmer on that agronomist's desk, any result */
+  const AD = {};   /* day the farmer first came onto that desk from a call list */
+  pick().forEach(a => (a.lists || []).forEach(u => { const d = u.at ? localISO(new Date(u.at)) : ''; if (d) (u.fids || []).forEach(id => { const k = a.id + '|' + id; if (!AD[k] || d < AD[k]) AD[k] = d }) }));
   rows('calls').forEach(c => { if (!isTalk(c) || !c.f) return; const k = c.ag.id + '|' + c.f; if (!LC[k] || (c.d || '') >= LC[k].d) LC[k] = { d: c.d, at: c.at || '', hr: c.hr, out: outMain(c.out), sub: outSub(c)} });
   AGS().forEach(a => ((a.report && a.report.farmers) || []).forEach(f => { if (f.phone) (byPh[f.phone] = byPh[f.phone] || new Set()).add(a.name) }));
   return L.filter(f => qMatch(f.name, f.phone, f.village, f.district, f.crop, f.variety, f.ag.name) && (!OUTF || (OUTF === 'act' ? !!farmKind(f).type : OUTF === 'ready' ? f.pop : !f.pop))
     && (!DISTF.size || DISTF.has(distKey(f.district) || '-')))
-    .map(f => Object.assign(f, {last: LC[f.ag.id + '|' + f.id] || null, kind: farmKind(f), others: f.phone && byPh[f.phone] ? [...byPh[f.phone]].filter(n => n !== f.ag.name) : []}));
+    .map(f => Object.assign(f, {last: LC[f.ag.id + '|' + f.id] || null, added: AD[f.ag.id + '|' + f.id] || '', kind: farmKind(f), others: f.phone && byPh[f.phone] ? [...byPh[f.phone]].filter(n => n !== f.ag.name) : []}))
+    .filter(fdOk);
+}
+function fdRange() {
+  const p = FD.p;
+  if (p === 'today') return [TODAY, TODAY]; if (p === 'yday') { const y = addDays(TODAY, -1); return [y, y] }
+  if (p === '7' || p === '30') return [addDays(TODAY, 1 - +p), TODAY];
+  if (p === 'pick') return [FD.from || '0000-00-00', FD.to || FD.from || '9999-12-31'];
+  return null;
+}
+function fdOk(f) {
+  if (!FD.p) return true;
+  const d = FD.k === 'add' ? f.added : f.last && f.last.d;
+  if (FD.p === 'none') return !d;
+  const R = fdRange(); return !!d && (!R || (d >= R[0] && d <= R[1]));
+}
+function fdLabel() {
+  const w = FD.k === 'add' ? 'added from a list' : 'last called', R = fdRange(), f = d => fmtD(d);
+  if (FD.p === 'none') return 'not called yet';
+  if (FD.p === 'pick') return w + (FD.from && FD.to && FD.from !== FD.to ? ' ' + f(FD.from) + ' – ' + f(FD.to) : FD.from ? ' on ' + f(FD.from) : FD.to ? ' up to ' + f(FD.to) : ' (pick dates)');
+  return w + ' ' + ({today: 'today', yday: 'yesterday', 7: 'in the last 7 days', 30: 'in the last 30 days'})[FD.p];
+}
+function fdSel() {
+  const o = (v, l) => `<option value="${v}"${FD.p === v ? ' selected' : ''}>${l}</option>`;
+  return `<select id="fdk" aria-label="Date of"><option value="call"${FD.k === 'call' ? ' selected' : ''}>Last called</option><option value="add"${FD.k === 'add' ? ' selected' : ''}>Added from list</option></select>
+   <select id="fdp" aria-label="Date">${o('', 'Any date')}${o('today', 'Today')}${o('yday', 'Yesterday')}${o('7', 'Last 7 days')}${o('30', 'Last 30 days')}${o('pick', 'Pick dates…')}${FD.k === 'call' ? o('none', 'Not called yet') : ''}</select>
+   ${FD.p === 'pick' ? `<input type="date" id="fdf" aria-label="From" value="${esc(FD.from)}" max="${TODAY}"><span class="rm">to</span><input type="date" id="fdt" aria-label="To" value="${esc(FD.to)}" max="${TODAY}">` : ''}`;
 }
 function vFarmers() {
   const L = farmerRows(), DC = {};
@@ -326,8 +355,8 @@ function vFarmers() {
     <div class="mlist">${picked.length ? '<button class="lk" type="button" data-distall>Show all districts</button>' : ''}
     ${[...dists, ...(DC['-'] ? ['-'] : [])].map(d => `<label class="ck"><input type="checkbox" data-dist="${esc(d)}"${DISTF.has(d) ? ' checked' : ''}> ${esc(dl(d))} <span class="rm">(${DC[d]})</span></label>`).join('')}</div></details>`;
   return `<div class="head"><div><h1>Farmers</h1><p>Every farmer on the agronomist desks, with crop, stage and POP status (all time)</p></div></div>
-  <section class="card" style="margin-top:14px">${filters(`<select id="outf" aria-label="POP status"><option value="">All farmers</option><option value="act"${OUTF === 'act' ? ' selected' : ''}>Active farmers</option><option value="ready"${OUTF === 'ready' ? ' selected' : ''}>POP ready</option><option value="need"${OUTF === 'need' ? ' selected' : ''}>Crop details missing</option></select>${dsel}`, 'farmers')}
-   <p class="rm" style="margin:0 0 6px">${L.length ? `<button class="btn ghost sm" type="button" data-cpall style="float:right">Copy ${new Set(L.map(f => f.phone).filter(Boolean)).size} numbers</button>` : ''}${L.length} farmers${picked.length ? ' in ' + picked.map(dl).map(esc).join(', ') : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
+  <section class="card" style="margin-top:14px">${filters(`<select id="outf" aria-label="POP status"><option value="">All farmers</option><option value="act"${OUTF === 'act' ? ' selected' : ''}>Active farmers</option><option value="ready"${OUTF === 'ready' ? ' selected' : ''}>POP ready</option><option value="need"${OUTF === 'need' ? ' selected' : ''}>Crop details missing</option></select>${dsel}${fdSel()}`, 'farmers')}
+   <p class="rm" style="margin:0 0 6px">${L.length ? `<button class="btn ghost sm" type="button" data-cpall style="float:right">Copy ${new Set(L.map(f => f.phone).filter(Boolean)).size} numbers</button>` : ''}${L.length} farmers${picked.length ? ' in ' + picked.map(dl).map(esc).join(', ') : ''}${FD.p ? ' · ' + esc(fdLabel()) : ''} · ${L.filter(f => f.kind.type).length} active · ${L.filter(f => f.pop).length} with POP ready</p>
    ${L.length ? `<div class="tw"><table><thead><tr><th>Farmer</th><th>Agronomist</th><th>Place</th><th>Field / cattle</th><th>Crop</th><th>Stage (POP)</th><th class="n">Acres</th><th>Last called</th><th>From list</th></tr></thead><tbody>
    ${L.slice(0, 800).map(f => `<tr><td>${who(f.name, f.phone)}</td><td>${esc(f.ag.name)}${f.others.length ? `<div>${chip('warm', 'Also with ' + f.others.join(', '))}</div>` : ''}</td><td>${esc(f.village)}<div class="rm">${esc(f.district)} ${esc(f.pin || '')}</div></td>
      <td>${f.kind.type ? chip(f.kind.type === 'Field' ? 'ok' : f.kind.type === 'Cattle' ? 'warm' : 'violet', f.kind.type) + (f.kind.n ? `<div class="rm">${f.kind.n} cattle</div>` : '') : '<span class="rm">–</span>'}</td>
@@ -523,7 +552,7 @@ document.addEventListener('toggle', e => { if (e.target.id === 'distd') DOPEN = 
 document.addEventListener('click', e => { const d = document.getElementById('distd'); if (d && d.open && !d.contains(e.target)) { d.open = false; DOPEN = false } });
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-tab]'); if (!t) return;
-  if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = new Set(); DOPEN = false; MSG = null; render(); window.scrollTo(0, 0); return }
+  if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = new Set(); DOPEN = false; FD = {k: 'call', p: '', from: '', to: ''}; MSG = null; render(); window.scrollTo(0, 0); return }
   if (t.dataset.per) { PER = t.dataset.per; return render() }
   if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
   if (t.dataset.csv) return csv(t.dataset.csv);
@@ -580,7 +609,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
-  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
+  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'fdk') { FD.k = e.target.value; if (FD.k === 'add' && FD.p === 'none') FD.p = ''; render() } if (e.target.id === 'fdp') { FD.p = e.target.value; render() } if (e.target.id === 'fdf') { FD.from = e.target.value; if (FD.to && FD.to < FD.from) FD.to = FD.from; render() } if (e.target.id === 'fdt') { FD.to = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
