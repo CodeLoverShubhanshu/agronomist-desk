@@ -2,7 +2,7 @@ const { query } = require('../../lib/db');
 const { requireUser, send, publicUser, route } = require('../../lib/auth');
 
 // Call lists on a desk: name, upload time, who uploaded, and the farmers in it (ids only), for the admin's day report.
-const listsOf = up => (Array.isArray(up) ? up : []).filter(u => u && !u.seeded && Array.isArray(u.rows)).map(u => ({
+const listsOf = up => (Array.isArray(up) ? up : []).filter(u => u && !u.seeded && !u.info && Array.isArray(u.rows)).map(u => ({
   id: u.id, name: u.name, at: u.at, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist',
   counts: u.counts || {}, source: u.source || '', fids: u.rows.map(x => x && x.fid).filter(Boolean) }));
 
@@ -22,7 +22,7 @@ module.exports = route(async (req, res) => {
        CASE WHEN s.version = ($1::jsonb->>(u.id::text))::int THEN NULL ELSE s.report END AS report,
        CASE WHEN s.version = ($1::jsonb->>(u.id::text))::int THEN NULL ELSE s.state->'cattle' END AS cattle,
        CASE WHEN s.version = ($1::jsonb->>(u.id::text))::int OR jsonb_typeof(s.state->'uploads') <> 'array' THEN NULL ELSE
-         (SELECT jsonb_agg(jsonb_build_object('id', e->'id', 'name', e->'name', 'at', e->'at', 'removed', e->'removed', 'by', e->'by', 'seeded', e->'seeded',
+         (SELECT jsonb_agg(jsonb_build_object('id', e->'id', 'name', e->'name', 'at', e->'at', 'removed', e->'removed', 'by', e->'by', 'seeded', e->'seeded', 'info', e->'info',
             'counts', e->'counts', 'source', e->'source', 'rows', COALESCE((SELECT jsonb_agg(jsonb_build_object('fid', x->'fid')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e->'rows') = 'array' THEN e->'rows' ELSE '[]'::jsonb END) x), '[]'::jsonb)))
           FROM jsonb_array_elements(s.state->'uploads') e) END AS uploads
      FROM users u LEFT JOIN desk_state s ON s.user_id = u.id

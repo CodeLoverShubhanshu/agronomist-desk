@@ -1832,7 +1832,7 @@ function callQueue() {
   S.undecided.filter(u => !u.ni && u.back && u.back <= TODAY && !u.closed).forEach(u => { const f = FM[u.f]; if (!f || calledSince(u.f, u.back) || (later.has(u.f) && !rows.has(u.f))) return;
     put(f, {pri: 'med', st: 'list', status: 'From list', up: 'Call loop', sub: 'Undecided on ' + fmt(u.at), purpose: 'Undecided last time' + (u.note ? ': ' + u.note : '') + '. Ask again.'}) });
   const notInt = new Set(S.undecided.filter(u => u.ni && !u.closed).map(u => u.f)); /* Not interested: never back in the queue, also not from a later list */
-  S.uploads.filter(u => !u.removed).forEach(u => u.rows.forEach(x => { const f = FM[x.fid]; if (!f || notInt.has(x.fid) || calledSince(x.fid, u.at.slice(0, 10)) || (later.has(x.fid) && !rows.has(x.fid))) return;
+  S.uploads.filter(u => !u.removed && !u.info).forEach(u => u.rows.forEach(x => { const f = FM[x.fid]; if (!f || notInt.has(x.fid) || calledSince(x.fid, u.at.slice(0, 10)) || (later.has(x.fid) && !rows.has(x.fid))) return;
     const ex = rows.get(f.id); if (ex) { if (ex.st !== 'done') { ex.up = ex.up || u.name; if (x.pri === 'high') ex.pri = 'high' } return }
     put(f, {pri: x.pri || 'med', priTxt: x.priTxt || '', priShow: x.priTxt || (upHasPri(u) ? {high: 'High', med: 'Medium', low: 'Low'}[x.pri || 'med'] : ''), st: 'list', status: 'From list', up: u.name, upDay: locDay(u.at), sub: u.seeded ? '' : u.name, needPop: !f.pop.ok, purpose: x.reason || x.problem || (f.pop.ok ? 'From uploaded list: ' + u.name : 'Fill crop details on the call: ' + f.pop.missing.join(', '))}) }));
   const last = f => { const L = logsOf(f.id)[0], H = histOf(f)[0], d = [L && L.d, H && H.date].filter(Boolean).sort().pop(); return d ? (d === TODAY ? 'Today' : diff(d, TODAY) === 1 ? 'Yesterday' : diff(d, TODAY) + ' days ago') : 'New farmer' };
@@ -2012,8 +2012,12 @@ function parseOrderText(t, ref) {
   t = String(t || '').trim(); if (!t || !/order|ordered|kharid|purchase|bought/i.test(t)) return null;
   const items = [], parts = []; let amt = 0;
   // the bracket right after "order" (brackets inside product names are kept)
-  const i0 = t.search(/order\w*\s*\(/i); let inner = '', rest = t;
-  if (i0 >= 0) { const st = t.indexOf('(', i0); let dpt = 0, j = st; for (; j < t.length; j++) { if (t[j] === '(') dpt++; else if (t[j] === ')' && !--dpt) break } inner = t.slice(st + 1, j); rest = t.slice(0, st) + ' ' + t.slice(j + 1) }
+  const got = t.match(/^\s*(?:got|received|bought|liya)\s+(.+?)\s*\(\s*ordered\s+([^,)]+?)(?:\s*,\s*delivered\s+([^)]+?))?\s*\)\s*\.?\s*(.*)$/i);
+  if (got) { const o = parseOrderText('order (' + got[1] + ')', ref) || {items: [], amt: 0}, dd = parseOrderText(got[2] + ' order (x)', ref), cx = (got[4] || '').match(/another item cancelled:?\s*([^.]*)/i);
+    return Object.assign(o, {d: dd ? dd.d : '', status: got[3] ? 'Delivered' : '', why: cx ? 'Another item cancelled' + (cx[1] && !/^no reason/i.test(cx[1].trim()) ? ': ' + cx[1].trim() : '') : '', src: t}) }
+  let i0 = t.search(/order\w*\s*\(/i), inner = '', rest = t, after = '';
+  if (i0 < 0) { const m0 = t.match(/order\w*\s+(?:of|on|dated)\s+[^()]{0,20}?\(/i); if (m0) i0 = m0.index }
+  if (i0 >= 0) { const st = t.indexOf('(', i0); let dpt = 0, j = st; for (; j < t.length; j++) { if (t[j] === '(') dpt++; else if (t[j] === ')' && !--dpt) break } inner = t.slice(st + 1, j); after = t.slice(j + 1); rest = t.slice(0, st) + ' ' + after }
   else { const m = t.match(/order\w*\s*(?:of|:|-)?\s*([^:;]+?)(?:\s+(?:not completed|cancel|deliver|return|pending|failed)|[:;]|$)/i); if (m) inner = m[1] }
   { let dpt = 0, cur = ''; for (const ch of inner) { if (ch === '(') dpt++; if (ch === ')') dpt--; if ((ch === ',' || ch === '+' || ch === ';') && !dpt) { parts.push(cur); cur = '' } else cur += ch } parts.push(cur) }
   parts.map(x => x.trim()).filter(Boolean).forEach(x => {
@@ -2025,27 +2029,30 @@ function parseOrderText(t, ref) {
   if (!amt) { const a = t.match(/(?:rs\.?|inr|₹)\s*([\d,]+)/i); if (a) amt = +a[1].replace(/,/g, '') }
   if (!items.length && !amt) return null;
   const low = rest.toLowerCase();
-  const status = /return|\brto\b/.test(low) ? 'Returned' : /cancel/.test(low) ? 'Cancelled' : /not\s*(completed|delivered|received)|undeliver|fail|pending|not picked/.test(low) ? 'Not completed' : /deliver|completed|received/.test(low) ? 'Delivered' : '';
+  const status = /return|\brto\b/.test(low) ? 'Returned' : /cancel/.test(low) ? 'Cancelled' : /manifest|in transit|dispatch|shipped|disput|stuck/.test(low) ? 'Not delivered yet' : /not\s*(completed|delivered|received)|undeliver|fail|pending|not picked/.test(low) ? 'Not completed' : /deliver|completed|received/.test(low) ? 'Delivered' : '';
   let d = ''; const dm = t.match(/\b(\d{1,2})\s*[- ]?\s*(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?(?:[ ,-]*(\d{4}))?/i) || null, dn = t.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/);
   const base = (ref || TODAY).slice(0, 4);
   if (dm) { const y = dm[3] || base, mo = MON[dm[2].toLowerCase()]; d = y + '-' + String(mo).padStart(2, '0') + '-' + String(+dm[1]).padStart(2, '0'); if (!dm[3] && d > (ref || TODAY)) d = (+y - 1) + d.slice(4) }
   else if (dn) { const y = dn[3].length === 2 ? '20' + dn[3] : dn[3]; d = y + '-' + dn[2].padStart(2, '0') + '-' + dn[1].padStart(2, '0') }
-  let why = (t.split(':').slice(1).join(':') || '').trim(); if (/^\(?no reason/i.test(why)) why = '';
+  let why = (t.split(':').slice(1).join(':') || '').trim(); if (/^\(?no reason/i.test(why)) why = ''; if (!why && /disput|still manifest|after \d+ days/i.test(after)) why = after.replace(/^[\s,.]+|[\s,.]+$/g, '').replace(/^still\s+/i, 'Still ');
   return {d, items, amt, status, why, p: items.map(x => x.p + (x.n > 1 ? ' × ' + x.n : '')).join(', '), src: t};
 }
 /* last orders for this farmer from the call lists: the Last order column, or an order written in the reason / problem text. Newest first */
 function listOrders(fid) { const out = []; S.uploads.forEach(u => (u.rows || []).forEach(x => { if (!x || x.fid !== fid) return;
     const ref = u.at ? String(u.at).slice(0, 10) : TODAY, lo = x.lastOrd && x.lastOrd.p ? Object.assign({}, parseOrderText('order (' + x.lastOrd.p + ')', ref) || {}, x.lastOrd) : null;
-    const o = lo || parseOrderText(x.reason, ref) || parseOrderText(x.problem, ref) || parseOrderText(x.purpose, ref);
+    let o = lo || parseOrderText(x.reason, ref) || parseOrderText(x.problem, ref) || parseOrderText(x.purpose, ref);
+    if (x.ordMeta) { const m = x.ordMeta, st = String(m.status || '').toUpperCase(); o = o || {items: [], p: '', amt: 0, d: '', status: '', why: ''};
+      if (!o.status && st) o.status = /RTO|RETURN/.test(st) ? 'Returned' : /DELIVERED/.test(st) && /CANCEL/.test(st) ? 'Delivered' : /CANCEL/.test(st) ? 'Cancelled' : /MANIFEST|TRANSIT|DISPATCH|SHIP/.test(st) ? 'Not delivered yet' : /DELIVER/.test(st) ? 'Delivered' : '';
+      if (!o.amt && m.amt) o.amt = m.amt; if (!o.d && m.d) o.d = m.d; if (!o.p && !o.items.length && !o.amt) o = null }
     if (o && (o.p || o.amt)) out.push(Object.assign({list: u.name, at: u.at}, o)) }));
   const seen = new Set(); return out.sort((a, b) => (b.d || b.at || '').localeCompare(a.d || a.at || '')).filter(o => { const k = o.d + '|' + o.p; if (seen.has(k)) return false; seen.add(k); return true }) }
 /* Last order box on the profile: orders read from call lists, with delivered / not delivered tag */
 function lastOrdBox(f) { return (() => { const L = listOrders(f.id); if (!L.length) return '';
-      const tag = st => st === 'Delivered' ? chip('ok', 'Delivered') : st === 'Cancelled' ? chip('hot', 'Cancelled') : st === 'Returned' ? chip('hot', 'Returned') : st ? chip('hot', 'Not delivered') : '';
+      const tag = st => st === 'Delivered' ? chip('ok', 'Delivered') : st === 'Cancelled' ? chip('hot', 'Cancelled') : st === 'Returned' ? chip('hot', 'Returned') : st === 'Not delivered yet' ? chip('warm', 'Not delivered yet') : st ? chip('hot', 'Not delivered') : '';
       const one = (o, i) => { const inCart = o.items.map(x => deskProduct(x.p)).filter(Boolean);
         return `<div class="lo1${i ? ' old' : ''}"><div class="lo-h"><b>${o.d ? fmt(o.d) + ' order' : 'Order'}</b>${o.amt ? ` <span class="num">${rupee(o.amt)}</span>` : ''} ${tag(o.status)}</div>
           ${o.items.length ? `<ul class="lo-items">${o.items.map(x => `<li>${esc(x.p)}${x.n > 1 ? ` <span class="num">× ${x.n}</span>` : ''}</li>`).join('')}</ul>` : `<div>${esc(o.p)}</div>`}
-          ${o.why ? `<div class="rm">${o.status && o.status !== 'Delivered' ? 'Why not delivered' : 'Note'}: ${esc(o.why)}</div>` : ''}
+          ${o.why ? `<div class="rm">${o.status && !['Delivered', 'Not delivered yet'].includes(o.status) ? 'Why not delivered' : 'Note'}: ${esc(o.why)}</div>` : ''}
           <div class="rm small">From list: ${esc(o.list || '')}${!i && inCart.length && o.status !== 'Delivered' ? ` · <button class="lk small" data-act="lastordcart" data-id="${f.id}" data-i="${i}">Put ${inCart.length === o.items.length ? 'these' : inCart.length} in the cart</button>` : ''}</div></div>` };
       return `<div class="lastord"><span class="lbl2">Last order · from call list</span>${L.slice(0, 3).map(one).join('')}</div>` })() }
 /* a product written on a list → the desk's product, so it can go in the cart */
@@ -2057,7 +2064,7 @@ function vFarmers() {
   const dists = [...new Set(F.map(f => f.place.district))].sort(), crops = [...new Set(F.map(f => f.cropName))].sort();
   const q = FSEARCH.toLowerCase(), ords = allOrders();
   const L = F.filter(f => (!q || (f.name + ' ' + f.pin + ' ' + f.id + ' ' + f.village).toLowerCase().includes(q)) && (!FDIST || f.place.district === FDIST) && (!FCROP || f.cropName === FCROP) && (!FPOP || (FPOP === 'act' ? !!farmType(f) : FPOP === 'need' ? !f.pop.ok : FPOP === 'up' ? upOf(f.id).length : f.pop.ok)) && (!FUP2 || upOf(f.id).some(u => u.id === FUP2)));
-  const UL = S.uploads.slice().reverse(), fu2 = S.uploads.find(u => u.id === FUP2);
+  const UL = S.uploads.filter(u => !u.info).reverse(), fu2 = S.uploads.find(u => u.id === FUP2);
   const upCard = UL.length ? `<section class="card upcard"><div class="qch"><h2>Uploaded call lists</h2><span class="rm">${UL.length} list${UL.length > 1 ? 's' : ''} · farmers are matched to Lens and their POP is fetched</span></div>
     <div class="tw2"><table class="uplt"><thead><tr><th>List</th><th>Uploaded</th><th class="n">Your farmers</th><th class="n">Found in Lens</th><th class="n">New</th><th class="n">Called</th><th></th></tr></thead><tbody>
     ${UL.map(u => { const called = u.rows.filter(x => logsOf(x.fid).some(l => l.d >= u.at.slice(0, 10) && ['Call', 'Visit'].includes(l.ch))).length;
@@ -3090,13 +3097,14 @@ let UPL = null;
 const UCOLS = {name: ['name', 'farmer', 'farmername', 'customer', 'customername', 'naam'], phone: ['phone', 'mobile', 'mobileno', 'mobilenumber', 'phoneno', 'phonenumber', 'contact', 'contactno', 'number'],
   id: ['lensid', 'farmerid', 'id', 'customerid', 'lenscode'], village: ['village', 'gram', 'gaon'], district: ['district', 'zila', 'jila'], pin: ['pincode', 'pin', 'postalcode', 'zip'],
   crop: ['crop', 'fasal', 'crop1', 'fasal1', 'firstcrop', 'crop1name'], variety: ['variety', 'seed', 'kism', 'seedvariety', 'variety1', 'seed1'], sow: ['sowingdate', 'sowing', 'sowdate', 'dateofsowing', 'transplantdate', 'transplanting', 'sown', 'buvai', 'sowingdate1', 'sowdate1', 'sowing1'],
-  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres', 'acres1', 'area1'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall', 'whywearecalling', 'whycalling', 'callreason', 'reasonforcall', 'reasonforcalling', 'calltopic', 'context'], pri: ['priority', 'pri'],
+  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres', 'acres1', 'area1'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall', 'whywearecalling', 'whycalling', 'callreason', 'reasonforcall', 'reasonforcalling', 'calltopic', 'context', 'whyyouarecalling', 'whyareyoucalling', 'whytocall', 'callingreason', 'whycallingfarmer'], pri: ['priority', 'pri'],
   future: ['futurecrop', 'nextcrop', 'upcomingcrop', 'plannedcrop', 'futurecrops', 'agilifasal', 'aglifasal'], problem: ['problemdescription', 'problem', 'problems', 'issue', 'issuedescription', 'complaint', 'cropproblem', 'samasya'],
   wxd: ['weatherdamage', 'cropdamage', 'damage', 'weatherloss', 'weatherdamages', 'nuksan'], src: ['source', 'leadsource', 'datasource', 'channel'],
   cow: ['cows', 'cow', 'noofcows', 'cowcount', 'gaay', 'gay', 'gai'], buf: ['buffalo', 'buffaloes', 'buffalos', 'noofbuffalo', 'buffalocount', 'bhains', 'bhens', 'bhais'], goat: ['goat', 'goats', 'noofgoats', 'bakri', 'bakriyan'],
   cattle: ['cattle', 'animals', 'livestock', 'pashu', 'cattlecount', 'noofcattle', 'totalcattle', 'animalcount'], milk: ['milk', 'milkperday', 'milkliters', 'milklitres', 'milkltr', 'doodh'],
   lastord: ['lastorder', 'lastorders', 'lastproduct', 'lastproducts', 'previousorder', 'previousorders', 'previousproducts', 'lastpurchase', 'pastorders', 'orderhistory', 'productsbought', 'boughtproducts', 'lastorderproducts'],
-  lastordd: ['lastorderdate', 'orderdate', 'lastpurchasedate', 'purchasedate', 'lastorderon']};
+  lastordd: ['lastorderdate', 'orderdate', 'lastpurchasedate', 'purchasedate', 'lastorderon'],
+  lastords: ['lastorderstatus', 'orderstatus', 'deliverystatus', 'laststatus'], lastordv: ['lastordervaluers', 'lastordervalue', 'ordervalue', 'ordervaluers', 'lastorderamount', 'orderamount']};
 /* crop 2, crop 3 … crop 5 on the same row: Crop 2 / Variety 2 / Sowing date 2 / Acres 2 (also "Second crop", "Third crop") */
 const NTH = {2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth'};
 [2, 3, 4, 5].forEach(n => { const w = NTH[n]; Object.assign(UCOLS, {['crop' + n]: ['crop' + n, 'fasal' + n, w + 'crop', 'crop' + n + 'name'], ['variety' + n]: ['variety' + n, 'seed' + n, w + 'cropvariety', w + 'variety'],
@@ -3152,12 +3160,18 @@ function readRows(table, fileName) {
       sow: parseDateCell(col.sow != null ? row[col.sow] : ''), acres: parseFloat(g('acres')) || 0, reason: g('reason'), priTxt: String(g('pri') || '').trim(), pri: /high|urgent|1/i.test(g('pri')) ? 'high' : /low|3/i.test(g('pri')) ? 'low' : g('pri') ? 'med' : '',
       future: g('future'), problem: g('problem'), wxd: g('wxd'), src: g('src')};
     /* cattle on the list: cows / buffaloes / goats (a single "cattle" count is taken as cows), milk per day; last orders as written */
-    const nn = k => Math.max(0, Math.round(parseFloat(g(k)) || 0)), cw = nn('cow') || (col.cow == null && col.buf == null ? nn('cattle') : 0), bf = nn('buf'), gt = nn('goat');
+    const ct = String(g('cattle') || ''), cnt = re => { const m = ct.match(re); return m ? Math.round(+m[1] || +m[2] || 0) : 0 };   /* "cow 1, buffalo 2, goat 1" or "2 cows" */
+    const ctx = /[a-zऀ-ॿ]/i.test(ct) ? {cow: cnt(/(?:cows?|gaa?y|gai)\s*[:-]?\s*(\d+)|(\d+)\s*(?:cows?|gaa?y|gai)/i), buf: cnt(/(?:buffalo(?:es|s)?|bhain?s)\s*[:-]?\s*(\d+)|(\d+)\s*(?:buffalo(?:es|s)?|bhain?s)/i), goat: cnt(/(?:goats?|bakri)\s*[:-]?\s*(\d+)|(\d+)\s*(?:goats?|bakri)/i)} : null;
+    const nn = k => Math.max(0, Math.round(parseFloat(g(k)) || 0)), cw = nn('cow') || (ctx ? ctx.cow : col.cow == null && col.buf == null ? nn('cattle') : 0), bf = nn('buf') || (ctx ? ctx.buf : 0), gt = nn('goat') || (ctx ? ctx.goat : 0);
     if (cw + bf + gt > 0) r.cattle = {cow: cw, buf: bf, goat: gt, milk: parseFloat(g('milk')) || 0};
     /* more crops on the row → extra crops on the farmer, each with its own POP plan */
     const more = [2, 3, 4, 5].map(n => ({crop: g('crop' + n), variety: g('variety' + n), sow: col['sow' + n] != null ? parseDateCell(row[col['sow' + n]]) : '', acres: parseFloat(g('acres' + n)) || 0})).filter(c => c.crop);
     if (!r.crop && more.length) Object.assign(r, {crop: more[0].crop, variety: r.variety || more[0].variety, sow: r.sow || more[0].sow, acres: r.acres || more[0].acres}), more.shift();
     if (more.length) r.crops = more;
+    if (g('lastords') || g('lastordv')) r.ordMeta = {status: g('lastords'), amt: parseFloat(String(g('lastordv')).replace(/[^\d.]/g, '')) || 0, d: col.lastordd != null ? parseDateCell(row[col.lastordd]) : ''};
+    /* "Mustard; Wheat" with sowing dates "2026-11-01; 2026-11-10" → crop 1, crop 2 … */
+    if (/;/.test(r.crop || '')) { const C = r.crop.split(';').map(x => x.trim()).filter(Boolean), Sd = String(col.sow != null ? row[col.sow] || '' : '').split(';').map(x => x.trim());
+      const ds = Sd.map(x => x ? parseDateCell(x) : ''); r.crop = C[0]; r.sow = ds[0] || r.sow; if (C.length > 1) r.crops = (r.crops || []).concat(C.slice(1).map((c, k) => ({crop: c, variety: '', sow: ds[k + 1] || '', acres: 0}))) }
     if (g('lastord')) r.lastOrd = {p: g('lastord'), d: col.lastordd != null ? parseDateCell(row[col.lastordd]) : ''};
     if (!r.name && !r.phone && !r.id) return;
     const ph = phone10(r.phone);
@@ -3243,21 +3257,27 @@ async function addUpload() {
     else if (r.type === 'lens') { const rec = Object.assign({}, r.rec, {list: UPL.fileName}); farmers.push(rec); addFarmer(rec); fid = rec.id }
     else { const rec = {id: bid + '-' + (i + 1), name: r.name, phone: phone10(r.phone), village: r.village, district: r.district, pin: r.pin, crop: r.crop || null, variety: r.variety || null, sow: r.sow || null, acres: r.acres, state: 'Uttar Pradesh', orders: 0, value: 0, bought: [], lensPop: [], sample: false, uploaded: true, list: UPL.fileName, source: r.src || ''};
       farmers.push(rec); addFarmer(rec); fid = rec.id }
-    rows.push(Object.assign({fid, reason: r.reason, pri: UPL.high ? 'high' : (r.pri || 'med'), type: r.type}, r.priTxt ? {priTxt: r.priTxt} : {}, r.future ? {future: r.future} : {}, r.problem ? {problem: r.problem} : {}, r.wxd ? {wxd: r.wxd} : {}, r.src ? {src: r.src} : {}, r.cattle ? {cattle: r.cattle} : {}, r.lastOrd ? {lastOrd: r.lastOrd} : {}, r.crops ? {crops: r.crops} : {}));
+    rows.push(Object.assign({fid, reason: r.reason, pri: UPL.high ? 'high' : (r.pri || 'med'), type: r.type}, r.priTxt ? {priTxt: r.priTxt} : {}, r.future ? {future: r.future} : {}, r.problem ? {problem: r.problem} : {}, r.wxd ? {wxd: r.wxd} : {}, r.src ? {src: r.src} : {}, r.cattle ? {cattle: r.cattle} : {}, r.lastOrd ? {lastOrd: r.lastOrd} : {}, r.crops ? {crops: r.crops} : {}, r.ordMeta ? {ordMeta: r.ordMeta} : {}));
   });
+  /* farmers already in a list uploaded today: keep this file's details for their profile, but do not put them in the call queue again */
+  const todayF = new Set(S.uploads.filter(u => !u.removed && !u.info && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid)));
+  const known = rows.filter(x => x.type === 'mine' && todayF.has(x.fid)), kn = new Set(known.map(x => x.fid));
+  const info = known.length ? {id: bid + 'i', name: UPL.fileName + ' · details', at: new Date().toISOString(), info: true, rows: known, farmers: [], counts: {mine: known.length, lens: 0, new: 0, skip: 0}} : null;
+  if (info) { for (let k = rows.length - 1; k >= 0; k--) if (kn.has(rows[k].fid) && rows[k].type === 'mine') rows.splice(k, 1) }
   const srcs = {}; R.forEach(r => { const v = (r.src || '').trim(); if (v) srcs[v.toLowerCase()] = (srcs[v.toLowerCase()] || 0) + 1 });
   const source = Object.entries(srcs).sort((x, y) => y[1] - x[1]).map(x => x[0]).join(', ');
   const entry = {id: bid, name: UPL.fileName, at: new Date().toISOString(), source, rows, farmers, counts: {mine: R.filter(r => r.type === 'mine').length, lens: R.filter(r => r.type === 'lens').length, new: R.filter(r => r.type === 'new').length, skip: UPL.rows.length - R.length}};
   if (B.adminView) {
-    if (!rows.length) { UPL.err2 = 'No farmers to add.'; return renderUpload() }
+    if (!rows.length && !info) { UPL.err2 = 'No farmers to add.'; return renderUpload() }
     UPL.saving = true; renderUpload();
-    try { const j = await B.adminUpload(entry); entry.by = {name: (B.viewer || {}).name, role: 'admin'}; S.uploads.push(entry); applyListCattle(); applyListCrops().forEach(id => { if (FM[id]) refit(id) }); UPL = null; renderUpload(); QTAB = 'list'; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
-      toast(j.added + ' farmers added to ' + B.owner.name + '’s call queue'); go('today') }
+    try { let j = {added: 0}; if (rows.length) { j = await B.adminUpload(entry); entry.by = {name: (B.viewer || {}).name, role: 'admin'}; S.uploads.push(entry) }
+      if (info) { await B.adminUpload(info); info.by = {name: (B.viewer || {}).name, role: 'admin'}; S.uploads.push(info); j.added = (j.added || 0) + 0 } applyListCattle(); applyListCrops().forEach(id => { if (FM[id]) refit(id) }); UPL = null; renderUpload(); QTAB = 'list'; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
+      toast((rows.length ? j.added + ' farmers added to ' + B.owner.name + '’s call queue' : 'No new farmers') + (info ? ' · details updated for ' + info.rows.length + ' already in today’s lists' : '')); go('today') }
     catch (e) { R.forEach((r, i) => { const id = r.type === 'mine' ? null : r.type === 'lens' ? r.rec.id : bid + '-' + (i + 1); if (id && FM[id]) { delete FM[id]; const k = F.findIndex(f => f.id === id); if (k >= 0) F.splice(k, 1); const q = SRC.findIndex(f => f.id === id); if (q >= 0) SRC.splice(q, 1) } });
       if (UPL) { UPL.saving = false; UPL.err2 = e.message; renderUpload() } }
     return;
   }
-  S.uploads.push(entry);
+  if (rows.length) S.uploads.push(entry); if (info) S.uploads.push(info);
   applyListCattle(); applyListCrops().forEach(id => { if (FM[id]) refit(id) }); save(); UPL = null; renderUpload(); QTAB = 'list'; QDAY = TODAY; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
   toast(rows.length + ' farmers added to the call queue'); go('today');
 }
@@ -3295,7 +3315,7 @@ function afSave() {
   if (a.queue) S.uploads.push({id: 'U' + Date.now().toString(36), name: 'Added by agronomist', at: new Date().toISOString(), rows: [{fid: f.id, reason: 'New farmer added', pri: 'med', type: 'new'}], farmers: [rec], counts: {mine: 0, lens: 0, new: 1, skip: 0}});
   save(); AF = null; renderAF(); toast(f.short + ' added' + (a.queue ? ' · in today\'s call queue' : '')); go('farmer', f.id, 'crop');
 }
-const upOf = id => S.uploads.filter(u => u.rows.some(x => x.fid === id));
+const upOf = id => S.uploads.filter(u => !u.info && u.rows.some(x => x.fid === id));
 /* ================= End of call: outcome, interaction and rating in one form ================= */
 /* After a call the farmer goes to one of three places:
    Order placed -> Orders (the service team confirms stock, delivery, payment)
@@ -3812,14 +3832,14 @@ function deskReport() {
       cropsD: f.cropList.map(c => ({crop: c.crop ? cropLbl({crop: c.crop}) : '', variety: c.variety || '', sow: c.sow || '', acres: c.acres || null})), ...(() => { const li = listInfo(f.id); return li ? {pri: li.pri, listAt: li.at, listSrc: li.source} : {} })()})),
     calls: S.log.map(l => ({d: l.d, at: l.at || '', hr: l.hr, ch: l.ch, out: l.out, topic: l.topic || '', note: l.note || '', f: l.f, name: nm(l.f), phone: ph(l.f), sec: tsec(l)})),
     orders,
-    uploads: S.uploads.filter(u => !u.seeded).map(u => ({id: u.id, name: u.name, at: u.at, rows: u.rows.length, counts: u.counts || {}, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist', source: u.source || '', fids: u.rows.map(x => x.fid)})),
+    uploads: S.uploads.filter(u => !u.seeded && !u.info).map(u => ({id: u.id, name: u.name, at: u.at, rows: u.rows.length, counts: u.counts || {}, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist', source: u.source || '', fids: u.rows.map(x => x.fid)})),
     followups: fu.map(x => ({f: x.f, name: nm(x.f), phone: ph(x.f), due: x.due, time: x.time || '', why: x.why || ''})),
     undecided: S.undecided.filter(u => !u.closed).map(u => ({f: u.f, name: nm(u.f), at: u.at, back: u.back, ni: !!u.ni, note: u.note || ''})),
     pops: Object.entries(S.prof).map(([id, p]) => ({f: id, name: nm(id), on: p.on || '', crop: p.crop, variety: p.variety || '', sow: p.sow || ''})),
     queue: {total: Q.length, pending: Q.filter(r => r.st !== 'done').length, done: Q.filter(r => r.st === 'done').length, high: Q.filter(r => r.st !== 'done' && r.pri === 'high').length,
       needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length,
       todayPending: Q.filter(r => r.st === 'list' && r.upDay === TODAY).length,
-      todayTotal: new Set(S.uploads.filter(u => !u.removed && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid))).size, callbacksDue: fu.filter(x => x.due <= TODAY).length, overdue: fu.filter(x => x.due < TODAY).length},
+      todayTotal: new Set(S.uploads.filter(u => !u.removed && !u.info && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid))).size, callbacksDue: fu.filter(x => x.due <= TODAY).length, overdue: fu.filter(x => x.due < TODAY).length},
     recStats: S.recStats
   };
 }
