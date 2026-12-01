@@ -997,6 +997,7 @@ const DSD={"source":"Dark store sheet shared 30 Oct 2026","stores":[{"id":"DS01"
 .qdays{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-4px 0 2px}.qdays .sl{min-width:0;margin-right:2px}
 .qdb{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--ink)}
 .qdb b{font:600 12px var(--display);color:var(--muted);margin-left:2px}.qdb[aria-pressed="true"]{background:var(--deep);border-color:var(--deep);color:#fff}.qdb[aria-pressed="true"] b{color:#CFE3D6}
+.cbi{margin-top:4px;display:flex;flex-wrap:wrap;gap:4px}.cbi .chip{white-space:normal}
 .qdb:hover{border-color:#B9C6BF}.qdb:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .qt tr.qsec td{background:var(--soft);padding:8px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}.qt tr.qsec td b{font:600 14px var(--display);color:var(--deep)}
 .qt tr.qsec td .num{display:inline-block;margin-left:4px;border-radius:999px;padding:0 7px;background:#E9EFEC;font-size:12px;font-weight:600;color:var(--ink)}
@@ -1708,7 +1709,23 @@ function renderPage() {
 
 /* ================= Today ================= */
 /* ================= Today: the daily call desk ================= */
-let QTAB = 'all', QOPEN = null, QSEL = null, QDAY = TODAY, QMORE = {};
+let QTAB = 'all', QOPEN = null, QSEL = null, QDAY = TODAY, QMORE = {}, CBI = '';
+/* buying interest in a callback: read from why + the latest call notes (Hindi in Latin or Devanagari, or English) */
+const PRODW = ['gramozyme', 'humigra', 'humigro', 'gramo rhizza', 'rhizza', 'balwan', 'balwaan', 'calcium', 'doodh sagar', 'shakti sagar', 'fertis', 'tridev', 'tikau', 'gramino', 'gramoliser', 'barseem', 'super wheat', 'bhoomi', 'fasal vikas', 'samrat', 'zinox', 'masaal', 'gibromax', 'sprayer', 'beej', 'khad', 'dawa', 'dawai', 'mineral', 'pashu aahar', 'sticky trap', 'dap', 'urea', 'zinc', 'npk'];
+function interest(...txt) {
+  const t = txt.filter(Boolean).join(' · '), low = t.toLowerCase(), tags = [];
+  if (/not\s*interested|nahi\s*(lena|lenge|chahiye|chaiye)|mat\s*bhej|wrong number|नहीं\s*(लेना|चाहिए)/.test(low)) return {tags, named: '', hot: false};
+  if (/\bba+d+h?\s*(m[ae]i?n?|me|mai|mein|main)?\s*(le|lenge|lunga|lungi|lega|legi|kharid|order|mangw?a)|baad\s*m|(buy|order|purchase)\s*later|later\s*(lenge|kharid|order|buy)|agle\s*(hafte|mahine|saal)|next\s*(week|month)|paise?\s*(aane|milne|aaye)|kuch\s*din\s*(baad|me)|fasal\s*(katne|bikne)|harvest\s*ke\s*baad|बाद\s*में|फिर\s*(लेंगे|लूंगा)|अगले/.test(low)) tags.push('later');
+  const nd = /needs:\s*([^·]+)/i.exec(t), named = nd ? nd[1].trim() : (PRODW.find(p => low.includes(p)) || '');
+  if (named) tags.push('prod');
+  if (/price|rate|kitne\s*k|kitna|daam|dam\s*kya|mehng|discount|offer|₹|\brs\b|कीमत|दाम|रेट/.test(low)) tags.push('price');
+  if (/\b(lenge|lunga|lungi|chahiye|chaiye|mangwa|order\s*(karna|karenge|dena)|kharidna|interested|zaroor|jarur|haan\s*le|bhej\s*do|bhejo)\b|लेंगे|चाहिए|मंगवा/.test(low) || /needs a product/i.test(t)) tags.push('wants');
+  return {tags, named: named.replace(/\b\w/g, c => c.toUpperCase()), hot: tags.length > 0};
+}
+const CBIS = [['', 'All'], ['hot', 'Buying interest'], ['later', 'Will buy later'], ['prod', 'Product mentioned'], ['price', 'Asked price'], ['wants', 'Wants to buy']];
+const cbiOf = r => r._i || (r._i = interest(r.purpose, r.fu && r.fu.why, ...logsOf(r.f.id).slice(0, 2).map(x => x.note)));
+const cbiOk = (r, k = CBI) => !k || (k === 'hot' ? cbiOf(r).hot : cbiOf(r).tags.includes(k));
+const cbiChips = I => I.tags.map(k => k === 'later' ? `<span class="chip warm">Will buy later</span>` : k === 'prod' ? `<span class="chip blue">${esc(I.named.length > 30 ? I.named.slice(0, 28) + '…' : I.named)}</span>` : k === 'price' ? `<span class="chip violet">Asked price</span>` : `<span class="chip ok">Wants to buy</span>`).join(' ');
 /* each queue section shows its first 5 calls; "See more" opens the rest (a call whose form is open always stays visible) */
 const QLIM = 5;
 function qShow(h, L, qrow) {
@@ -1903,7 +1920,7 @@ function vToday() {
   if (QDAY !== 'all' && QDAY !== TODAY && !listDays.includes(QDAY)) QDAY = TODAY;
   const PRK = {high: 0, med: 1, low: 2};
   const dayRows = open.filter(r => !isCb(r) && (QDAY === 'all' || (r.upDay || TODAY) === QDAY)).sort((a, b) => PRK[a.pri] - PRK[b.pri]);
-  const cbRows = open.filter(isCb).sort((a, b) => (b.late ? 1 : 0) - (a.late ? 1 : 0) || (a.fu && a.fu.time ? 0 : 1) - (b.fu && b.fu.time ? 0 : 1) || (a.fu && b.fu && a.fu.time && b.fu.time ? Date.parse('2000/1/1 ' + a.fu.time) - Date.parse('2000/1/1 ' + b.fu.time) : 0) || PRK[a.pri] - PRK[b.pri]);
+  const cbAll = open.filter(isCb), cbRows = cbAll.filter(r => cbiOk(r)).sort((a, b) => (b.late ? 1 : 0) - (a.late ? 1 : 0) || (a.fu && a.fu.time ? 0 : 1) - (b.fu && b.fu.time ? 0 : 1) || (a.fu && b.fu && a.fu.time && b.fu.time ? Date.parse('2000/1/1 ' + a.fu.time) - Date.parse('2000/1/1 ' + b.fu.time) : 0) || PRK[a.pri] - PRK[b.pri]);
   const pendRows = QDAY === 'all' ? [] : open.filter(r => !isCb(r) && r.upDay && r.upDay < QDAY).sort((a, b) => a.upDay < b.upDay ? -1 : a.upDay > b.upDay ? 1 : PRK[a.pri] - PRK[b.pri])
     .map(r => Object.assign({}, r, {pend: true, status: 'Pending', sub: 'Due since ' + fmt(r.upDay) + (r.sub ? ' · ' + r.sub : '')}));
   const dayLbl = d => d === 'all' ? 'All days' : d === TODAY ? 'Today' : d === addDays(TODAY, -1) ? 'Yesterday' : wkd(d) + ' ' + fmt(d);
@@ -1920,7 +1937,7 @@ function vToday() {
      <td>${r.priShow ? `<span class="chip prx ${r.pri}" title="Priority in the uploaded list">${esc(r.priShow)}</span>` : '<span class="rm">–</span>'}</td>
      <td>${esc(f.village)}<div class="rm">${esc(f.district)}</div></td>
      <td>${esc(f.cropName)}<div class="rm">${esc(f.b ? f.stageEn : f.pop.nocrop ? 'No POP' : 'Stage unknown')}</div></td>
-     <td class="qp">${esc(r.purpose)}</td><td class="rm" style="white-space:nowrap">${esc(r.last)}</td>
+     <td class="qp">${esc(r.purpose)}${(r.st === 'callback' || r.up === 'Call loop') && cbiOf(r).hot ? `<div class="cbi">${cbiChips(cbiOf(r))}</div>` : ''}</td><td class="rm" style="white-space:nowrap">${esc(r.last)}</td>
      <td><span class="qs ${stCls(r)}">${esc(r.status)}</span>${r.sub ? `<div class="rm qsub2">${esc(r.sub)}</div>` : ''}</td>
      <td class="qa">${r.st === 'done' ? `<div class="acts" style="justify-content:flex-end"><button class="btn ghost sm" data-act="qsel" data-id="${f.id}">Notes</button><button class="btn ghost sm" data-act="fview" data-id="${f.id}">View profile</button></div>` : `<button class="btn sm" data-act="qopen" data-id="${f.id}" aria-label="${CALLING === f.id ? 'On call with' : 'Call'} ${esc(f.short)}">${CALLING === f.id ? 'On call' : 'Call'}</button>`}</td></tr>
      ${isOpen ? `<tr class="qform"><td colspan="8">${fupForm(x)}</td></tr>` : ''}` };
@@ -1966,6 +1983,7 @@ function vToday() {
      <div class="qtabs" role="tablist">${TABS.map(([k, l, c]) => `<button class="qtb" role="tab" type="button" data-act="qtab" data-k="${k}" aria-selected="${QTAB === k}">${l} · ${c}</button>`).join('')}</div></div>
     ${QTAB !== 'done' && QTAB !== 'callback' ? `<div class="qdays" role="group" aria-label="Call list day"><span class="sl">List day</span>${[TODAY, ...listDays.filter(d => d !== TODAY), 'all'].map(d => { const n = d === 'all' ? open.filter(r => !isCb(r)).length : open.filter(r => !isCb(r) && (r.upDay || TODAY) === d).length;
        return `<button type="button" class="qdb" data-act="qday" data-k="${d}" aria-pressed="${QDAY === d}">${esc(dayLbl(d))} <b>${n}</b></button>` }).join('')}</div>` : ''}
+    ${QTAB === 'all' || QTAB === 'callback' ? `<div class="qdays" role="group" aria-label="Callbacks filter"><span class="sl">Callbacks</span>${CBIS.map(([k, l]) => `<button type="button" class="qdb" data-act="cbi" data-k="${k}" aria-pressed="${CBI === k}">${l} <b>${cbAll.filter(r => cbiOk(r, k)).length}</b></button>`).join('')}</div>` : ''}
     ${showQ.length ? `<div class="tw2"><table class="qt"><thead><tr><th>Farmer</th><th>Priority</th><th>Village</th><th>Crop · stage</th><th>Why call</th><th>Last contact</th><th>Status</th><th class="n">Action</th></tr></thead><tbody>${SECS.map(([h, L]) => (h && (L.length || /^Call list/.test(h)) ? `<tr class="qsec"><td colspan="8"><b>${esc(h.split(' · ')[0])}</b>${h.includes(' · ') ? ' · ' + esc(h.split(' · ').slice(1).join(' · ')) : ''} <span class="num">${L.length}</span></td></tr>` + (L.length ? '' : `<tr class="qsec0"><td colspan="8">No farmers from a list uploaded ${QDAY === TODAY ? 'today' : 'on this day'}.</td></tr>`) : '') + qShow(h, L, qrow)).join('')}</tbody></table></div>` : `<p class="empty">${QTAB === 'done' ? 'No calls logged yet today.' : 'Nobody in this list right now.'}</p>`}
     <div class="qfoot"><span class="rm">Showing ${showQ.length} farmers · priority <span class="pri high"></span> High <span class="pri med"></span> Medium <span class="pri low"></span> Low</span><button class="lk" data-go="farmers">View all ${F.length} assigned farmers →</button></div></section>
    <aside class="qside2">
@@ -3624,6 +3642,7 @@ document.addEventListener('click', ev => {
   if (a === 'qtab') { QTAB = t.dataset.k; OPEN_FORM = null; return rerender() }
   if (a === 'qmore') { QMORE[t.dataset.k] = !QMORE[t.dataset.k]; return rerender() }
   if (a === 'qday') { QDAY = t.dataset.k; QSEL = null; OPEN_FORM = null; return rerender() }
+  if (a === 'cbi') { CBI = t.dataset.k; QSEL = null; OPEN_FORM = null; return rerender() }
   if (a === 'ttype') { TT.type = t.dataset.k; return rerender() }
   if (a === 'tday') { TT.day = t.dataset.k; return rerender() }
   if (a === 'qtab-overdue' || a === 'qtab-callback') { QTAB = a.slice(5); return rerender() }

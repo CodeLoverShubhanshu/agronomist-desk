@@ -456,7 +456,7 @@ function prodNames() { if (PRODX) return PRODX; const S2 = new Set(PRODW); rows(
 function interest(...txt) {
   const t = txt.filter(Boolean).join(' · '), low = t.toLowerCase(), tags = [];
   if (/not\s*interested|nahi\s*(lena|lenge|chahiye|chaiye)|mat\s*bhej|wrong number|नहीं\s*(लेना|चाहिए)/.test(low)) return {tags: [], named: '', hot: false};
-  if (/\bba+d+h?\s*(m[ae]i?n?|me|mai|mein|main)?\s*(le|lenge|lunga|lungi|lega|legi|kharid|order|mangw?a)|baad\s*m|later|agle\s*(hafte|mahine|saal)|next\s*(week|month)|paise?\s*(aane|milne|aaye)|kuch\s*din\s*(baad|me)|fasal\s*(katne|bikne)|harvest\s*ke\s*baad|बाद\s*में|फिर\s*(लेंगे|लूंगा)|अगले/.test(low)) tags.push('later');
+  if (/\bba+d+h?\s*(m[ae]i?n?|me|mai|mein|main)?\s*(le|lenge|lunga|lungi|lega|legi|kharid|order|mangw?a)|baad\s*m|(buy|order|purchase)\s*later|later\s*(lenge|kharid|order|buy)|agle\s*(hafte|mahine|saal)|next\s*(week|month)|paise?\s*(aane|milne|aaye)|kuch\s*din\s*(baad|me)|fasal\s*(katne|bikne)|harvest\s*ke\s*baad|बाद\s*में|फिर\s*(लेंगे|लूंगा)|अगले/.test(low)) tags.push('later');
   const prod = /needs:\s*([^·]+)/i.exec(t);
   const named = prod ? prod[1].trim() : (prodNames().find(p => p.length > 3 && low.includes(p)) || '');
   if (named) tags.push('prod');
