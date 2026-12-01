@@ -448,19 +448,40 @@ function vLists() {
 }
 
 /* ---------- callbacks ---------- */
+/* buying interest in a callback / undecided: read from why + remarks (Hindi in Latin or Devanagari, or English) */
+let CBF = '';   // Callbacks filter: '' all, 'hot' any buying interest, 'later' will buy later, 'prod' product mentioned, 'price' asked price
+const PRODW = ['gramozyme', 'humigra', 'humigro', 'gramo rhizza', 'rhizza', 'balwan', 'balwaan', 'calcium', 'doodh sagar', 'shakti sagar', 'fertis', 'tridev', 'tikau', 'gramino', 'gramoliser', 'barseem', 'musturd', 'mustard seed', 'super wheat', 'bhoomi', 'fasal vikas', 'samrat', 'e-mate', 'zinox', 'zanet', 'masaal', 'gibromax', 'thiola', 'solio', 'gram veer', 'no-virus', 'natural cab', 'top m', 'decigen', 'areva', 'omite', 'exponus', 'azole', 'cipro', 'torch', 'ju-zodia', 'mahakal', 'sprayer', 'seed', 'beej', 'khad', 'dawa', 'dawai', 'spray', 'mineral', 'pashu aahar', 'sticky trap', 'trap', 'dap', 'urea', 'zinc', 'npk'];
+let PRODX = null;
+function prodNames() { if (PRODX) return PRODX; const S2 = new Set(PRODW); rows('orders').forEach(o => (o.items || []).forEach(([p]) => { const n = String(p || '').toLowerCase().replace(/\(.*?\)/g, '').trim(); if (n.length > 3) S2.add(n) })); return PRODX = [...S2].sort((a, b) => b.length - a.length) }
+function interest(...txt) {
+  const t = txt.filter(Boolean).join(' · '), low = t.toLowerCase(), tags = [];
+  if (/not\s*interested|nahi\s*(lena|lenge|chahiye|chaiye)|mat\s*bhej|wrong number|नहीं\s*(लेना|चाहिए)/.test(low)) return {tags: [], named: '', hot: false};
+  if (/\bba+d+h?\s*(m[ae]i?n?|me|mai|mein|main)?\s*(le|lenge|lunga|lungi|lega|legi|kharid|order|mangw?a)|baad\s*m|later|agle\s*(hafte|mahine|saal)|next\s*(week|month)|paise?\s*(aane|milne|aaye)|kuch\s*din\s*(baad|me)|fasal\s*(katne|bikne)|harvest\s*ke\s*baad|बाद\s*में|फिर\s*(लेंगे|लूंगा)|अगले/.test(low)) tags.push('later');
+  const prod = /needs:\s*([^·]+)/i.exec(t);
+  const named = prod ? prod[1].trim() : (prodNames().find(p => p.length > 3 && low.includes(p)) || '');
+  if (named) tags.push('prod');
+  if (/price|rate|kitne\s*k|kitna|daam|dam\s*kya|mehng|discount|offer|₹|\brs\b|कीमत|दाम|रेट/.test(low)) tags.push('price');
+  if (/\b(lenge|lunga|lungi|chahiye|chaiye|mangwa|order\s*(karna|karenge|dena)|kharidna|interested|zaroor|jarur|haan\s*le|bhej\s*do|bhejo)\b|लेंगे|चाहिए|मंगवा/.test(low) || /needs a product/i.test(t)) tags.push('wants');
+  return {tags, named: named.replace(/\b\w/g, c => c.toUpperCase()), hot: tags.length > 0};
+}
+const intChips = I => I.tags.map(k => k === 'later' ? chip('warm', 'Will buy later') : k === 'prod' ? chip('blue', 'Product: ' + (I.named.length > 40 ? I.named.slice(0, 38) + '…' : I.named)) : k === 'price' ? chip('violet', 'Asked price') : chip('ok', 'Wants to buy')).join(' ');
+const intTxt = I => I.tags.map(k => k === 'later' ? 'Will buy later' : k === 'prod' ? 'Product: ' + I.named : k === 'price' ? 'Asked price' : 'Wants to buy').join('; ');
+const cbfOk = I => !CBF || (CBF === 'hot' ? I.hot : I.tags.includes(CBF));
 /* remarks: what the agronomist wrote on the latest call to that farmer (note + outcome detail), per desk */
 function remarksMap() { const M = new Map(); rows('calls').forEach(c => { if (!isCall(c) || !c.f) return; const k = c.ag.id + '|' + c.f, p = M.get(k); if (!p || String(c.d) >= String(p.d)) M.set(k, c) }); return M }
 const remTxt = c => !c ? '' : [c.note, outSub(c)].filter((v, i, A) => v && A.indexOf(v) === i).join(' · ');
 function vCallbacks() {
-  const RM = remarksMap(), rem = x => RM.get(x.ag.id + '|' + x.f);
-  const L = rows('followups').filter(x => qMatch(x.name, x.phone, x.why, x.ag.name)).sort((a, b) => String(a.due).localeCompare(String(b.due)));
-  const U = rows('undecided').filter(x => qMatch(x.name, x.note, x.ag.name)).sort((a, b) => String(a.back).localeCompare(String(b.back)));
+  const RM = remarksMap(), rem = x => RM.get(x.ag.id + '|' + x.f); PRODX = null;
+  const IA = new Map(); const iof = (x, txt) => { const k = x; if (!IA.has(k)) IA.set(k, interest(txt, remTxt(rem(x)), rem(x) && rem(x).topic)); return IA.get(k) };
+  const L = rows('followups').filter(x => qMatch(x.name, x.phone, x.why, x.ag.name) && cbfOk(iof(x, x.why))).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+  const U = rows('undecided').filter(x => qMatch(x.name, x.note, x.ag.name) && cbfOk(iof(x, x.note))).sort((a, b) => String(a.back).localeCompare(String(b.back)));
   return `<div class="head"><div><h1>Callbacks and undecided farmers</h1><p>Open follow-ups across the team, as of each desk's last save</p></div></div>
-  <section class="card" style="margin-top:14px">${filters('', 'callbacks')}
-   ${L.length ? `<div class="tw"><table><thead><tr><th>Due</th><th>Agronomist</th><th>Farmer</th><th>Why</th><th>Remarks</th></tr></thead><tbody>
-   ${L.map(x => `<tr><td>${x.due < TODAY ? chip('hot', fmtD(x.due) + ' · overdue') : x.due === TODAY ? chip('warm', 'Today ' + (x.time || '')) : fmtD(x.due) + ' ' + esc(x.time)}</td><td>${esc(x.ag.name)}</td><td>${who(x.name, x.phone)}</td><td>${esc(x.why)}</td><td>${(c => c ? `${esc(remTxt(c))}<div class="rm">${fmtD(c.d)}${c.at ? ' · ' + esc(c.at) : ''}</div>` : '<span class="rm">–</span>')(rem(x))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No open callbacks.</p>'}</section>
+  <section class="card" style="margin-top:14px">${filters(`<select id="cbf" aria-label="Buying interest"><option value="">All callbacks</option>${[['hot', 'Buying interest (any)'], ['later', 'Will buy later (baad mein lenge)'], ['prod', 'Product mentioned'], ['price', 'Asked price'], ['wants', 'Wants to buy']].map(([v, l]) => `<option value="${v}"${CBF === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`, 'callbacks')}
+   <p class="rm" style="margin:0 0 6px">${L.length} callbacks · ${U.length} undecided${CBF ? ' with this buying interest' : ` · ${L.filter(x => iof(x, x.why).hot).length + U.filter(u => iof(u, u.note).hot).length} show buying interest`}</p>
+   ${L.length ? `<div class="tw"><table><thead><tr><th>Due</th><th>Agronomist</th><th>Farmer</th><th>Why</th><th>Remarks</th><th>Buying interest</th></tr></thead><tbody>
+   ${L.map(x => `<tr><td>${x.due < TODAY ? chip('hot', fmtD(x.due) + ' · overdue') : x.due === TODAY ? chip('warm', 'Today ' + (x.time || '')) : fmtD(x.due) + ' ' + esc(x.time)}</td><td>${esc(x.ag.name)}</td><td>${who(x.name, x.phone)}</td><td>${esc(x.why)}</td><td>${(c => c ? `${esc(remTxt(c))}<div class="rm">${fmtD(c.d)}${c.at ? ' · ' + esc(c.at) : ''}</div>` : '<span class="rm">–</span>')(rem(x))}</td><td>${intChips(iof(x, x.why)) || '<span class="rm">–</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No open callbacks.</p>'}</section>
   <section class="card" style="margin-top:18px"><h2>Undecided <small>back in the queue on the date shown · Not interested farmers do not come back</small></h2>
-   ${U.length ? `<div class="tw"><table><thead><tr><th>Back in queue</th><th>Agronomist</th><th>Farmer</th><th>Note</th><th>Remarks</th><th>Undecided on</th></tr></thead><tbody>${U.map(u => `<tr><td>${u.ni ? chip('hot', 'Not interested') : fmtD(u.back)}</td><td>${esc(u.ag.name)}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.note)}</td><td>${(c => c ? esc(remTxt(c)) : '<span class="rm">–</span>')(rem(u))}</td><td>${fmtD(u.at)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>`;
+   ${U.length ? `<div class="tw"><table><thead><tr><th>Back in queue</th><th>Agronomist</th><th>Farmer</th><th>Note</th><th>Remarks</th><th>Buying interest</th><th>Undecided on</th></tr></thead><tbody>${U.map(u => `<tr><td>${u.ni ? chip('hot', 'Not interested') : fmtD(u.back)}</td><td>${esc(u.ag.name)}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.note)}</td><td>${(c => c ? esc(remTxt(c)) : '<span class="rm">–</span>')(rem(u))}</td><td>${intChips(iof(u, u.note)) || '<span class="rm">–</span>'}</td><td>${fmtD(u.at)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>`;
 }
 
 /* ---------- agronomists (logins) ---------- */
@@ -519,9 +540,9 @@ function csv(kind) {
   if (kind === 'lists') { H = ['Upload day', 'Uploaded at', 'Agronomist', 'List', 'Source', 'Uploaded by', 'Farmers', 'Called', 'Connected', 'Not reachable', 'Not called yet', 'Orders', 'Order value', 'Conversion %', 'POPs filled', 'Callbacks open'];
     R = allLists().filter(x => LDAY === 'all' || !LDAY || x.day === LDAY).map(({a, u, s, day}) => [day, u.at, a.name, u.name, u.source || '', u.by || '', s.farmers, s.called, s.conn, s.nr, s.pending, s.orders, s.value, s.conn ? Math.round(100 * s.ordFarmers / s.conn) : '', s.pops, s.cbs]) }
   if (kind === 'callbacks') { const RM = remarksMap(), rc = x => RM.get(x.ag.id + '|' + x.f);
-    H = ['Type', 'Due / back on', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Why / note', 'Remarks', 'Last call date', 'Last call time', 'Last call outcome', 'Set on'];
-    R = rows('followups').map(x => { const c = rc(x); return ['Callback', x.due, x.time, x.ag.name, x.name, x.phone, x.why, remTxt(c), c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', ''] })
-      .concat(rows('undecided').map(u => { const c = rc(u); return [u.ni ? 'Not interested' : 'Undecided', u.back || '', '', u.ag.name, u.name, (c && c.phone) || u.phone || '', u.note, remTxt(c), c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', u.at || ''] })) }
+    H = ['Type', 'Due / back on', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Why / note', 'Remarks', 'Buying interest', 'Product mentioned', 'Last call date', 'Last call time', 'Last call outcome', 'Set on']; PRODX = null;
+    R = rows('followups').map(x => { const c = rc(x), I = interest(x.why, remTxt(c), c && c.topic); return cbfOk(I) && qMatch(x.name, x.phone, x.why, x.ag.name) ? ['Callback', x.due, x.time, x.ag.name, x.name, x.phone, x.why, remTxt(c), intTxt(I), I.named, c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', ''] : null })
+      .concat(rows('undecided').map(u => { const c = rc(u), I = interest(u.note, remTxt(c), c && c.topic); return cbfOk(I) && qMatch(u.name, u.note, u.ag.name) ? [u.ni ? 'Not interested' : 'Undecided', u.back || '', '', u.ag.name, u.name, (c && c.phone) || u.phone || '', u.note, remTxt(c), intTxt(I), I.named, c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', u.at || ''] : null })).filter(Boolean) }
   const blob = new Blob(['﻿' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gramik-${kind}-${TODAY}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
 }
@@ -634,7 +655,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
-  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'fdk') { FD.k = e.target.value; if (FD.k === 'add' && FD.p === 'none') FD.p = ''; render() } if (e.target.id === 'fdp') { FD.p = e.target.value; render() } if (e.target.id === 'fdf') { FD.from = e.target.value; if (FD.to && FD.to < FD.from) FD.to = FD.from; render() } if (e.target.id === 'fdt') { FD.to = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
+  if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'cbf') { CBF = e.target.value; render() } if (e.target.id === 'fdk') { FD.k = e.target.value; if (FD.k === 'add' && FD.p === 'none') FD.p = ''; render() } if (e.target.id === 'fdp') { FD.p = e.target.value; render() } if (e.target.id === 'fdf') { FD.from = e.target.value; if (FD.to && FD.to < FD.from) FD.to = FD.from; render() } if (e.target.id === 'fdt') { FD.to = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
   const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(20,35,28,.45);display:grid;place-items:center;padding:16px';
