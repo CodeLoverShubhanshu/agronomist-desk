@@ -233,6 +233,16 @@ function usageCard() {
     return {lvl, html: `<div class="use ${lvl}"><div class="use-h"><span>${label}</span><b class="num">${fmtN(used, 2)} <small>of ${limit} ${unit}</small></b></div>
       <div class="use-bar"><i style="width:${Math.max(pct, used > 0 ? 1.5 : 0)}%"></i>${perDay != null && proj > used ? `<i class="p" style="width:${Math.min(100 - pct, 100 * (proj - used) / limit)}%"></i>` : ''}</div><small>${sub}</small></div>`};
   };
+  if (L.plan === 'launch') {   /* paid, pay-as-you-go: show what the month will cost instead of limits */
+    const R = L.rate, cuhEnd = cuh + cuh / daysSoFar * left, gbEnd = gb + gb / daysSoFar * left;
+    const cost = cuhEnd * R.cuHour + sto * R.storageGBMonth + Math.max(0, gbEnd - L.transferGB) * R.transferGB, usd = n => '$' + (n < 10 ? n.toFixed(2) : Math.round(n));
+    const D = meter('Data sent (estimate)', gb, L.transferGB, 'GB', gb / daysSoFar), lvl = D.lvl === 'ok' ? 'ok' : 'warm';
+    const box = (label, val, sub) => `<div class="use ok"><div class="use-h"><span>${label}</span><b class="num">${val}</b></div><small>${sub}</small></div>`;
+    return `<section class="card usecard ${lvl}" style="margin-top:14px"><div class="use-top"><h2>Database usage · Launch plan</h2><span class="chip ${lvl === 'ok' ? 'ok' : 'warm'}">${lvl === 'ok' ? 'Running · pay as you go' : 'Data sent is high'}</span></div>
+      <p class="use-msg">The database is on Neon's paid Launch plan: it does not stop at a limit, you pay for what is used. This month ≈ <b>${usd(cost)}</b> at the current pace (estimate; the real bill is in Vercel → Storage).</p>
+      <div class="use-grid">${box('Running time (estimate)', fmtN(cuh, 2) + ' <small>CU-hours</small>', `≈ ${fmtN(cuhEnd, 1)} CU-hours by month end · ${usd(cuhEnd * R.cuHour)} at $${R.cuHour}/CU-hour`)}${D.html}${box('Storage', fmtN(sto, 2) + ' <small>GB</small>', `${usd(sto * R.storageGBMonth)} a month at $${R.storageGBMonth}/GB`)}</div>
+      <p class="sub" style="margin:10px 0 0;font-size:12.5px">Counted since ${fmtD(from < today.slice(0, 8) + '01' ? today.slice(0, 8) + '01' : from)} · resets at the start of each month. 500 GB data sent is included; after that $${R.transferGB}/GB. Neon's exact figures and the bill are in Vercel.</p></section>`;
+  }
   const M = [meter('Running time (estimate)', cuh, L.cuHours, 'CU-hours', cuh / daysSoFar), meter('Data sent (estimate)', gb, L.transferGB, 'GB', gb / daysSoFar), meter('Storage', sto, L.storageGB, 'GB', null)];
   const worst = M.some(m => m.lvl === 'hot') ? 'hot' : M.some(m => m.lvl === 'warm') ? 'warm' : 'ok';
   const msg = {ok: 'On track: the free plan should last the month at the current pace.', warm: 'Getting close: keep an eye on this, or plan to upgrade the database.',

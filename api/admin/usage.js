@@ -5,7 +5,11 @@ const { requireUser, send, route } = require('../../lib/auth');
 // Storage is exact. Running time and data sent are estimates from the desk's own tracking (lib/db.js):
 // the database counts as running from each minute it was used until 5 minutes later (when Neon puts it to sleep),
 // at the smallest size (0.25 CU). Neon's own numbers are on its Billing page.
-const LIMITS = { cuHours: 100, transferGB: 5, storageGB: 1, cu: 0.25 };
+// Neon plan of the database (upgraded from Free to Launch on 1 Dec 2026). Launch is pay-as-you-go: no hard limits, 500 GB data sent included.
+// Set NEON_PLAN=free in Vercel to show the free-plan limits again.
+const PLAN = (process.env.NEON_PLAN || 'launch').toLowerCase();
+const LIMITS = PLAN === 'free' ? { plan: 'free', cuHours: 100, transferGB: 5, storageGB: 1, cu: 0.25 }
+  : { plan: 'launch', transferGB: 500, cu: 0.25, rate: { cuHour: 0.106, storageGBMonth: 0.35, transferGB: 0.10 } };
 
 module.exports = route(async (req, res) => {
   const me = await requireUser(req, res, 'admin'); if (!me) return;
