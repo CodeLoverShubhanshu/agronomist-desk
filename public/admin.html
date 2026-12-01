@@ -448,15 +448,19 @@ function vLists() {
 }
 
 /* ---------- callbacks ---------- */
+/* remarks: what the agronomist wrote on the latest call to that farmer (note + outcome detail), per desk */
+function remarksMap() { const M = new Map(); rows('calls').forEach(c => { if (!isCall(c) || !c.f) return; const k = c.ag.id + '|' + c.f, p = M.get(k); if (!p || String(c.d) >= String(p.d)) M.set(k, c) }); return M }
+const remTxt = c => !c ? '' : [c.note, outSub(c)].filter((v, i, A) => v && A.indexOf(v) === i).join(' · ');
 function vCallbacks() {
+  const RM = remarksMap(), rem = x => RM.get(x.ag.id + '|' + x.f);
   const L = rows('followups').filter(x => qMatch(x.name, x.phone, x.why, x.ag.name)).sort((a, b) => String(a.due).localeCompare(String(b.due)));
   const U = rows('undecided').filter(x => qMatch(x.name, x.note, x.ag.name)).sort((a, b) => String(a.back).localeCompare(String(b.back)));
   return `<div class="head"><div><h1>Callbacks and undecided farmers</h1><p>Open follow-ups across the team, as of each desk's last save</p></div></div>
   <section class="card" style="margin-top:14px">${filters('', 'callbacks')}
-   ${L.length ? `<div class="tw"><table><thead><tr><th>Due</th><th>Agronomist</th><th>Farmer</th><th>Why</th></tr></thead><tbody>
-   ${L.map(x => `<tr><td>${x.due < TODAY ? chip('hot', fmtD(x.due) + ' · overdue') : x.due === TODAY ? chip('warm', 'Today ' + (x.time || '')) : fmtD(x.due) + ' ' + esc(x.time)}</td><td>${esc(x.ag.name)}</td><td>${who(x.name, x.phone)}</td><td>${esc(x.why)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No open callbacks.</p>'}</section>
+   ${L.length ? `<div class="tw"><table><thead><tr><th>Due</th><th>Agronomist</th><th>Farmer</th><th>Why</th><th>Remarks</th></tr></thead><tbody>
+   ${L.map(x => `<tr><td>${x.due < TODAY ? chip('hot', fmtD(x.due) + ' · overdue') : x.due === TODAY ? chip('warm', 'Today ' + (x.time || '')) : fmtD(x.due) + ' ' + esc(x.time)}</td><td>${esc(x.ag.name)}</td><td>${who(x.name, x.phone)}</td><td>${esc(x.why)}</td><td>${(c => c ? `${esc(remTxt(c))}<div class="rm">${fmtD(c.d)}${c.at ? ' · ' + esc(c.at) : ''}</div>` : '<span class="rm">–</span>')(rem(x))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No open callbacks.</p>'}</section>
   <section class="card" style="margin-top:18px"><h2>Undecided <small>back in the queue on the date shown · Not interested farmers do not come back</small></h2>
-   ${U.length ? `<div class="tw"><table><thead><tr><th>Back in queue</th><th>Agronomist</th><th>Farmer</th><th>Note</th><th>Undecided on</th></tr></thead><tbody>${U.map(u => `<tr><td>${u.ni ? chip('hot', 'Not interested') : fmtD(u.back)}</td><td>${esc(u.ag.name)}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.note)}</td><td>${fmtD(u.at)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>`;
+   ${U.length ? `<div class="tw"><table><thead><tr><th>Back in queue</th><th>Agronomist</th><th>Farmer</th><th>Note</th><th>Remarks</th><th>Undecided on</th></tr></thead><tbody>${U.map(u => `<tr><td>${u.ni ? chip('hot', 'Not interested') : fmtD(u.back)}</td><td>${esc(u.ag.name)}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.note)}</td><td>${(c => c ? esc(remTxt(c)) : '<span class="rm">–</span>')(rem(u))}</td><td>${fmtD(u.at)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">None.</p>'}</section>`;
 }
 
 /* ---------- agronomists (logins) ---------- */
@@ -503,7 +507,7 @@ function csv(kind) {
     const tag = c => !c ? '' : outMain(c.out);
     const crops = f => f && f.cropsD && f.cropsD.length ? f.cropsD : f ? [{crop: f.crop || '', variety: f.variety || '', sow: f.sow || '', acres: f.acres || null}] : [];
     const fut = c => c.sow && c.sow > TODAY;
-    H = ['Date', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Channel', 'Topic', 'Outcome', 'Outcome detail', 'Call time (sec)', 'Call time', 'Note',
+    H = ['Date', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Channel', 'Topic', 'Outcome', 'Outcome detail', 'Call time (sec)', 'Call time', 'Remarks',
       'Land size (acres)', 'Priority', 'No. of crops', 'Crop names', 'Date of sowing', 'Uploaded list', 'List uploaded on', 'List source', 'Farmer latest outcome', 'Farmer latest outcome detail'];
     R = callRows().map(c => { const f = FMAP.get(c.ag.id + '|' + c.f), cs = crops(f).filter(x => x.crop), land = cs.filter(x => !fut(x)).reduce((t, x) => t + (+x.acres || 0), 0) || (f && f.acres) || '';
       return [c.d, c.at, c.ag.name, c.name, c.phone, c.ch, c.topic, isCall(c) ? outMain(c.out) : c.link ? outMain(c.link.out) : 'No call outcome yet', isCall(c) ? outSub(c) : noteSub(c), csec(c) || '', csec(c) ? talk(csec(c)) : '', c.note,
@@ -514,7 +518,10 @@ function csv(kind) {
   if (kind === 'farmers') { H = ['Agronomist', 'Farmer', 'Phone', 'Village', 'District', 'Pincode', 'Crop', 'Variety', 'Sowing date', 'Acres', 'Stage', 'POP ready', 'Missing', 'List', 'All crops', 'Field / cattle', 'Cattle', 'Last called', 'Last call result']; R = farmerRows().map(f => [f.ag.name, f.name, f.phone, f.village, f.district, f.pin, f.crop, f.variety, f.sow, f.acres, f.stage, f.pop ? 'yes' : 'no', (f.missing || []).join(' '), f.list, (f.crops || []).join(' | '), f.kind.type, f.kind.n || '', f.last ? f.last.d + (f.last.at ? ' ' + f.last.at : '') : '', f.last ? f.last.sub || f.last.out || '' : '']) }
   if (kind === 'lists') { H = ['Upload day', 'Uploaded at', 'Agronomist', 'List', 'Source', 'Uploaded by', 'Farmers', 'Called', 'Connected', 'Not reachable', 'Not called yet', 'Orders', 'Order value', 'Conversion %', 'POPs filled', 'Callbacks open'];
     R = allLists().filter(x => LDAY === 'all' || !LDAY || x.day === LDAY).map(({a, u, s, day}) => [day, u.at, a.name, u.name, u.source || '', u.by || '', s.farmers, s.called, s.conn, s.nr, s.pending, s.orders, s.value, s.conn ? Math.round(100 * s.ordFarmers / s.conn) : '', s.pops, s.cbs]) }
-  if (kind === 'callbacks') { H = ['Due', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Why']; R = rows('followups').map(x => [x.due, x.time, x.ag.name, x.name, x.phone, x.why]) }
+  if (kind === 'callbacks') { const RM = remarksMap(), rc = x => RM.get(x.ag.id + '|' + x.f);
+    H = ['Type', 'Due / back on', 'Time', 'Agronomist', 'Farmer', 'Phone', 'Why / note', 'Remarks', 'Last call date', 'Last call time', 'Last call outcome', 'Set on'];
+    R = rows('followups').map(x => { const c = rc(x); return ['Callback', x.due, x.time, x.ag.name, x.name, x.phone, x.why, remTxt(c), c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', ''] })
+      .concat(rows('undecided').map(u => { const c = rc(u); return [u.ni ? 'Not interested' : 'Undecided', u.back || '', '', u.ag.name, u.name, (c && c.phone) || u.phone || '', u.note, remTxt(c), c ? c.d : '', c ? c.at || '' : '', c ? outMain(c.out) : '', u.at || ''] })) }
   const blob = new Blob(['﻿' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gramik-${kind}-${TODAY}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
 }
