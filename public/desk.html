@@ -295,6 +295,7 @@ tr.rec td{background:#F1F8F3}
 .cdot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2F6FD1;margin-left:6px;vertical-align:middle;box-shadow:0 0 0 2px #DCE8FB}
 h2 .cdot{width:12px;height:12px;margin-left:8px}
 .lastord{margin:10px 0 0;padding:8px 12px;border-radius:10px;background:#EEF4FD;border:1px solid #D5E3F8;font-size:14.5px;display:flex;flex-direction:column;gap:2px}
+.upmore{margin-top:4px;font-size:13.5px;display:flex;flex-direction:column;gap:2px}
 .needbox{margin-top:12px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;background:var(--soft)}
 .needadd{display:flex;gap:8px;align-items:center;margin-top:6px}.needadd input[type=text]{flex:1;min-width:0}.needadd input[type=number]{width:72px}
 .needadd input{font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
@@ -1301,6 +1302,11 @@ function applyListCattle() { (Array.isArray(S.uploads) ? S.uploads : []).forEach
   const d = u.at ? new Date(new Date(u.at).getTime() + 330 * 60000).toISOString().slice(0, 10) : TODAY;
   L.push({d, cow: +x.cattle.cow || 0, buf: +x.cattle.buf || 0, goat: +x.cattle.goat || 0, milk: +x.cattle.milk || 0, breed: '', issue: 'From call list: ' + (u.name || ''), src: u.id}); L.sort((a, b) => (a.d || '').localeCompare(b.d || '')) })) }
 applyListCattle();
+/* crop 2, 3 … written on a call list become extra crops on that farmer (once per list; same crop + sowing date is not added twice) */
+function applyListCrops() { const ch = new Set(); (Array.isArray(S.uploads) ? S.uploads : []).forEach(u => (Array.isArray(u.rows) ? u.rows : []).forEach(x => { if (!x || !x.fid || !Array.isArray(x.crops)) return;
+  const L = S.crops[x.fid] = Array.isArray(S.crops[x.fid]) ? S.crops[x.fid] : [];
+  x.crops.forEach(c => { if (!c || !c.crop || L.some(e => norm(e.crop) === norm(c.crop) && (e.sow || '') === (c.sow || ''))) return;
+    L.push({crop: c.crop, variety: c.variety || null, sow: c.sow || null, acres: +c.acres || 0, on: TODAY, src: u.id}); ch.add(x.fid) }) })); return ch }
 /* admin cleared this desk's callbacks, undecided and pending calls: everything set before that moment is closed.
    Runs on every open, so an older tab that saves again cannot bring them back. Callbacks set after the clear stay. */
 if (isObj(S.adminClear) && S.adminClear.at) { const C = S.adminClear, t = Date.parse(C.at) || 0, day = C.day || String(C.at).slice(0, 10);
@@ -1327,6 +1333,7 @@ if (!isObj(S.crops)) S.crops = {}; if (!isObj(S.cropSel)) S.cropSel = {};
 if (!isObj(S.fname)) S.fname = {};   /* farmer names corrected on the profile */
 if (!isObj(S.loc)) S.loc = {}; /* village / district / pincode filled on the farmer profile */
 Object.keys(S.crops).forEach(k => { S.crops[k] = Array.isArray(S.crops[k]) ? S.crops[k].filter(isObj) : [] });
+applyListCrops();
 if (!isObj(S.recStats)) S.recStats = null;
 
 S.recStats = S.recStats || {rec: 0, ordered: 0};
@@ -3034,15 +3041,19 @@ async function myExport() {
 let UPL = null;
 const UCOLS = {name: ['name', 'farmer', 'farmername', 'customer', 'customername', 'naam'], phone: ['phone', 'mobile', 'mobileno', 'mobilenumber', 'phoneno', 'phonenumber', 'contact', 'contactno', 'number'],
   id: ['lensid', 'farmerid', 'id', 'customerid', 'lenscode'], village: ['village', 'gram', 'gaon'], district: ['district', 'zila', 'jila'], pin: ['pincode', 'pin', 'postalcode', 'zip'],
-  crop: ['crop', 'fasal'], variety: ['variety', 'seed', 'kism', 'seedvariety'], sow: ['sowingdate', 'sowing', 'sowdate', 'dateofsowing', 'transplantdate', 'transplanting', 'sown', 'buvai'],
-  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall'], pri: ['priority', 'pri'],
+  crop: ['crop', 'fasal', 'crop1', 'fasal1', 'firstcrop', 'crop1name'], variety: ['variety', 'seed', 'kism', 'seedvariety', 'variety1', 'seed1'], sow: ['sowingdate', 'sowing', 'sowdate', 'dateofsowing', 'transplantdate', 'transplanting', 'sown', 'buvai', 'sowingdate1', 'sowdate1', 'sowing1'],
+  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres', 'acres1', 'area1'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall'], pri: ['priority', 'pri'],
   future: ['futurecrop', 'nextcrop', 'upcomingcrop', 'plannedcrop', 'futurecrops', 'agilifasal', 'aglifasal'], problem: ['problemdescription', 'problem', 'problems', 'issue', 'issuedescription', 'complaint', 'cropproblem', 'samasya'],
   wxd: ['weatherdamage', 'cropdamage', 'damage', 'weatherloss', 'weatherdamages', 'nuksan'], src: ['source', 'leadsource', 'datasource', 'channel'],
   cow: ['cows', 'cow', 'noofcows', 'cowcount', 'gaay', 'gay', 'gai'], buf: ['buffalo', 'buffaloes', 'buffalos', 'noofbuffalo', 'buffalocount', 'bhains', 'bhens', 'bhais'], goat: ['goat', 'goats', 'noofgoats', 'bakri', 'bakriyan'],
   cattle: ['cattle', 'animals', 'livestock', 'pashu', 'cattlecount', 'noofcattle', 'totalcattle', 'animalcount'], milk: ['milk', 'milkperday', 'milkliters', 'milklitres', 'milkltr', 'doodh'],
   lastord: ['lastorder', 'lastorders', 'lastproduct', 'lastproducts', 'previousorder', 'previousorders', 'previousproducts', 'lastpurchase', 'pastorders', 'orderhistory', 'productsbought', 'boughtproducts', 'lastorderproducts'],
   lastordd: ['lastorderdate', 'orderdate', 'lastpurchasedate', 'purchasedate', 'lastorderon']};
-const UHEAD = ['Name', 'Phone', 'Lens ID', 'Village', 'District', 'Pincode', 'Crop', 'Variety', 'Sowing date', 'Acres', 'Reason', 'Priority', 'Cows', 'Buffaloes', 'Goats', 'Milk per day', 'Last order', 'Last order date'];
+/* crop 2, crop 3 … crop 5 on the same row: Crop 2 / Variety 2 / Sowing date 2 / Acres 2 (also "Second crop", "Third crop") */
+const NTH = {2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth'};
+[2, 3, 4, 5].forEach(n => { const w = NTH[n]; Object.assign(UCOLS, {['crop' + n]: ['crop' + n, 'fasal' + n, w + 'crop', 'crop' + n + 'name'], ['variety' + n]: ['variety' + n, 'seed' + n, w + 'cropvariety', w + 'variety'],
+  ['sow' + n]: ['sowingdate' + n, 'sowdate' + n, 'sowing' + n, w + 'cropsowingdate', w + 'sowingdate'], ['acres' + n]: ['acres' + n, 'acre' + n, 'area' + n, 'land' + n, w + 'cropacres'] }) });
+const UHEAD = ['Name', 'Phone', 'Lens ID', 'Village', 'District', 'Pincode', 'Crop', 'Variety', 'Sowing date', 'Acres', 'Reason', 'Priority', 'Crop 2', 'Variety 2', 'Sowing date 2', 'Crop 3', 'Variety 3', 'Sowing date 3', 'Cows', 'Buffaloes', 'Goats', 'Milk per day', 'Last order', 'Last order date'];
 const phone10 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : '' };
 function parseCSV(text) {
   text = text.replace(/^\uFEFF/, ''); const first = text.split(/\r?\n/).slice(0, 5).join('\n');
@@ -3095,6 +3106,10 @@ function readRows(table, fileName) {
     /* cattle on the list: cows / buffaloes / goats (a single "cattle" count is taken as cows), milk per day; last orders as written */
     const nn = k => Math.max(0, Math.round(parseFloat(g(k)) || 0)), cw = nn('cow') || (col.cow == null && col.buf == null ? nn('cattle') : 0), bf = nn('buf'), gt = nn('goat');
     if (cw + bf + gt > 0) r.cattle = {cow: cw, buf: bf, goat: gt, milk: parseFloat(g('milk')) || 0};
+    /* more crops on the row → extra crops on the farmer, each with its own POP plan */
+    const more = [2, 3, 4, 5].map(n => ({crop: g('crop' + n), variety: g('variety' + n), sow: col['sow' + n] != null ? parseDateCell(row[col['sow' + n]]) : '', acres: parseFloat(g('acres' + n)) || 0})).filter(c => c.crop);
+    if (!r.crop && more.length) Object.assign(r, {crop: more[0].crop, variety: r.variety || more[0].variety, sow: r.sow || more[0].sow, acres: r.acres || more[0].acres}), more.shift();
+    if (more.length) r.crops = more;
     if (g('lastord')) r.lastOrd = {p: g('lastord'), d: col.lastordd != null ? parseDateCell(row[col.lastordd]) : ''};
     if (!r.name && !r.phone && !r.id) return;
     const ph = phone10(r.phone);
@@ -3107,6 +3122,9 @@ function readRows(table, fileName) {
   });
   return {rows: out, fileName, xcols: ['future', 'problem', 'wxd', 'src'].filter(k => col[k] != null).concat(out.some(x => x.cattle) ? ['cattle'] : [], out.some(x => x.lastOrd) ? ['lastord'] : [])};
 }
+/* an extra crop from the list: will it get a POP plan? */
+function previewCrop(c) { try { const p = prepFarmer({id: 'tmpc', name: 'x', crop: c.crop, variety: c.variety || null, sow: c.sow || null, acres: c.acres, sample: false, uploaded: true});
+  return {name: p.cropName || c.crop, stage: p.b ? p.stageEn + (p.b.stage.das != null && p.b.stage.das >= 0 ? ' · day ' + p.b.stage.das : '') : '', ok: !!p.b, why: p.pop && p.pop.nocrop ? 'No POP for this crop' : 'Fill details on the call'} } catch (e) { return {name: c.crop, ok: false, why: 'Fill details on the call'} } }
 /* what this farmer will look like once added: crop, stage and POP status */
 function previewFarmer(r) {
   if (r.type === 'mine') return r.f;
@@ -3135,7 +3153,7 @@ function sampleList() {
     ['Insan Ali', ph('905605'), '', '', '', '', '', '', '', '', 'Duplicate row', '']];
   return readRows(t, 'Sample call list (built in)');
 }
-function templateCSV() { return [UHEAD.join(','), 'Ram Kumar,9876543210,,Malihabad,Lucknow,226102,Wheat,DBW 303,25-10-2026,2,New lead from IVR,High,2,1,0,8,Shakti Sagar Mineral Mixture,10-11-2026', 'Sita Devi,9876501234,LN-20412,,,,,,,,Follow up on potato order,'].join('\n') }
+function templateCSV() { return [UHEAD.join(','), 'Ram Kumar,9876543210,,Malihabad,Lucknow,226102,Wheat,DBW 303,25-10-2026,2,New lead from IVR,High,Mustard,,20-10-2026,Potato,Kufri Bahar,01-11-2026,2,1,0,8,Shakti Sagar Mineral Mixture,10-11-2026', 'Sita Devi,9876501234,LN-20412,,,,,,,,Follow up on potato order,'].join('\n') }
 const UTYPE = {mine: ['ok', 'Already your farmer'], lens: ['blue', 'Found in Lens · POP fetched'], new: ['warm', 'New · not in Lens'], skip: ['mute', 'Skipped']};
 function renderUpload() {
   const el = $('upl'); if (!UPL) { el.hidden = true; if ($('drawer').hidden) $('scrim').hidden = true; return }
@@ -3156,7 +3174,7 @@ function renderUpload() {
      <div class="tw2 uptab"><table><thead><tr><th>Row</th><th>Farmer</th><th>Crop · stage (POP)</th><th>Reason</th>${(UPL.xcols || []).some(k => k !== 'src') ? '<th>From the call</th>' : ''}<th>Result</th></tr></thead><tbody>
      ${R.map(r => { const p = r.preview; return `<tr class="${r.type === 'skip' ? 'skip' : ''}"><td class="num rm">${r.line}</td>
        <td><b>${esc(r.type === 'mine' ? r.f.short : r.type === 'lens' ? r.rec.name : r.name || '–')}</b><div class="rm num">${esc(r.phone ? maskPh(r.phone) : r.id || '')}${r.type === 'lens' ? ' · ' + esc(r.rec.id) : r.type === 'mine' && !r.f.sample ? ' · ' + esc(r.f.id) : ''}</div></td>
-       <td>${r.type === 'skip' || !p ? '<span class="rm">–</span>' : p.b ? `${esc(p.cropName)} · ${esc(p.stageEn)}<div class="rm">${p.b.stage.das != null && p.b.stage.das >= 0 ? 'Day ' + p.b.stage.das + ' · ' : ''}${esc(p.variety || '')}</div>` : `${esc(p.cropName)}<div>${chip('needpop', p.pop.nocrop ? 'No POP for this crop' : 'Fill crop details on the call')}</div>`}</td>
+       <td>${r.type === 'skip' || !p ? '<span class="rm">–</span>' : p.b ? `${esc(p.cropName)} · ${esc(p.stageEn)}<div class="rm">${p.b.stage.das != null && p.b.stage.das >= 0 ? 'Day ' + p.b.stage.das + ' · ' : ''}${esc(p.variety || '')}</div>` : `${esc(p.cropName)}<div>${chip('needpop', p.pop.nocrop ? 'No POP for this crop' : 'Fill crop details on the call')}</div>`}${r.crops && r.type !== 'skip' ? `<div class="upmore">${r.crops.map((c, k) => { const q = previewCrop(c); return `<div><b>Crop ${k + 2}:</b> ${esc(q.name)}${q.stage ? ' · ' + esc(q.stage) : ''} ${q.ok ? chip('ok', 'POP plan') : chip('needpop', q.why)}</div>` }).join('')}</div>` : ''}</td>
        <td>${esc(r.reason || '')}${r.pri === 'high' ? ' ' + chip('hot', 'High') : ''}</td>
        ${(UPL.xcols || []).some(k => k !== 'src') ? `<td class="upx">${r.problem ? `<div><b>Problem:</b> ${esc(r.problem)}</div>` : ''}${r.wxd ? `<div><b>Weather damage:</b> ${esc(r.wxd)}</div>` : ''}${r.future ? `<div><b>Future crop:</b> ${esc(r.future)}</div>` : ''}${r.cattle ? `<div><b>Cattle</b>${cdot()}<b>:</b> ${cattleTxt(r.cattle)}</div>` : ''}${r.lastOrd ? `<div><b>Last order:</b> ${esc(r.lastOrd.p)}${r.lastOrd.d ? ' · ' + fmt(r.lastOrd.d) : ''}</div>` : ''}${r.problem || r.wxd || r.future || r.cattle || r.lastOrd ? '' : '<span class="rm">–</span>'}</td>` : ''}
        <td>${chip(UTYPE[r.type][0], r.type === 'skip' ? r.why : UTYPE[r.type][1])}</td></tr>` }).join('')}</tbody></table></div>
@@ -3177,7 +3195,7 @@ async function addUpload() {
     else if (r.type === 'lens') { const rec = Object.assign({}, r.rec, {list: UPL.fileName}); farmers.push(rec); addFarmer(rec); fid = rec.id }
     else { const rec = {id: bid + '-' + (i + 1), name: r.name, phone: phone10(r.phone), village: r.village, district: r.district, pin: r.pin, crop: r.crop || null, variety: r.variety || null, sow: r.sow || null, acres: r.acres, state: 'Uttar Pradesh', orders: 0, value: 0, bought: [], lensPop: [], sample: false, uploaded: true, list: UPL.fileName, source: r.src || ''};
       farmers.push(rec); addFarmer(rec); fid = rec.id }
-    rows.push(Object.assign({fid, reason: r.reason, pri: UPL.high ? 'high' : (r.pri || 'med'), type: r.type}, r.priTxt ? {priTxt: r.priTxt} : {}, r.future ? {future: r.future} : {}, r.problem ? {problem: r.problem} : {}, r.wxd ? {wxd: r.wxd} : {}, r.src ? {src: r.src} : {}, r.cattle ? {cattle: r.cattle} : {}, r.lastOrd ? {lastOrd: r.lastOrd} : {}));
+    rows.push(Object.assign({fid, reason: r.reason, pri: UPL.high ? 'high' : (r.pri || 'med'), type: r.type}, r.priTxt ? {priTxt: r.priTxt} : {}, r.future ? {future: r.future} : {}, r.problem ? {problem: r.problem} : {}, r.wxd ? {wxd: r.wxd} : {}, r.src ? {src: r.src} : {}, r.cattle ? {cattle: r.cattle} : {}, r.lastOrd ? {lastOrd: r.lastOrd} : {}, r.crops ? {crops: r.crops} : {}));
   });
   const srcs = {}; R.forEach(r => { const v = (r.src || '').trim(); if (v) srcs[v.toLowerCase()] = (srcs[v.toLowerCase()] || 0) + 1 });
   const source = Object.entries(srcs).sort((x, y) => y[1] - x[1]).map(x => x[0]).join(', ');
@@ -3185,14 +3203,14 @@ async function addUpload() {
   if (B.adminView) {
     if (!rows.length) { UPL.err2 = 'No farmers to add.'; return renderUpload() }
     UPL.saving = true; renderUpload();
-    try { const j = await B.adminUpload(entry); entry.by = {name: (B.viewer || {}).name, role: 'admin'}; S.uploads.push(entry); applyListCattle(); UPL = null; renderUpload(); QTAB = 'list'; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
+    try { const j = await B.adminUpload(entry); entry.by = {name: (B.viewer || {}).name, role: 'admin'}; S.uploads.push(entry); applyListCattle(); applyListCrops().forEach(id => { if (FM[id]) refit(id) }); UPL = null; renderUpload(); QTAB = 'list'; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
       toast(j.added + ' farmers added to ' + B.owner.name + '’s call queue'); go('today') }
     catch (e) { R.forEach((r, i) => { const id = r.type === 'mine' ? null : r.type === 'lens' ? r.rec.id : bid + '-' + (i + 1); if (id && FM[id]) { delete FM[id]; const k = F.findIndex(f => f.id === id); if (k >= 0) F.splice(k, 1); const q = SRC.findIndex(f => f.id === id); if (q >= 0) SRC.splice(q, 1) } });
       if (UPL) { UPL.saving = false; UPL.err2 = e.message; renderUpload() } }
     return;
   }
   S.uploads.push(entry);
-  applyListCattle(); save(); UPL = null; renderUpload(); QTAB = 'list'; QDAY = TODAY; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
+  applyListCattle(); applyListCrops().forEach(id => { if (FM[id]) refit(id) }); save(); UPL = null; renderUpload(); QTAB = 'list'; QDAY = TODAY; QK = null; QSEL = rows[0] ? rows[0].fid : QSEL;
   toast(rows.length + ' farmers added to the call queue'); go('today');
 }
 /* add one new farmer by hand: basic details, and crop details if the farmer knows them (otherwise filled later on the profile) */
