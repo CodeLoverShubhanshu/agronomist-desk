@@ -548,7 +548,11 @@ function render() {
 }
 async function load(quiet) {
   try {
-    const [o, u, g] = await Promise.all([api('/api/admin/overview'), api('/api/admin/users'), api('/api/admin/usage').catch(() => null)]);
+    const have = DATA ? (DATA.agronomists || []).filter(a => a.version).map(a => a.id + '.' + a.version).join(',') : '';
+    const [o, u, g] = await Promise.all([api('/api/admin/overview' + (have ? '?have=' + have : '')), api('/api/admin/users'), api('/api/admin/usage').catch(() => null)]);
+    /* desks that did not change since the last refresh come back without their report: keep the copy we already have */
+    const old = {}; ((DATA && DATA.agronomists) || []).forEach(a => { old[a.id] = a });
+    o.agronomists = o.agronomists.map(a => a.same && old[a.id] ? Object.assign({}, a, {report: old[a.id].report, lists: old[a.id].lists, cattle: old[a.id].cattle, same: undefined}) : a);
     DATA = o; USERS = u.users; if (g) USAGE = g; TODAY = localISO(new Date()); render();
   } catch (e) { if (!quiet) $('view').innerHTML = `<section class="card"><h2>Could not load</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="location.reload()">Try again</button></section>` }
 }
