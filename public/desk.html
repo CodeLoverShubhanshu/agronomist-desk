@@ -2025,12 +2025,12 @@ function parseOrderText(t, ref) {
   if (!amt) { const a = t.match(/(?:rs\.?|inr|₹)\s*([\d,]+)/i); if (a) amt = +a[1].replace(/,/g, '') }
   if (!items.length && !amt) return null;
   const low = rest.toLowerCase();
-  const status = /not\s*(completed|delivered|received)|undeliver|fail|pending|rto|not picked/.test(low) ? 'Not completed' : /cancel/.test(low) ? 'Cancelled' : /return/.test(low) ? 'Returned' : /deliver|completed|received/.test(low) ? 'Delivered' : '';
+  const status = /return|\brto\b/.test(low) ? 'Returned' : /cancel/.test(low) ? 'Cancelled' : /not\s*(completed|delivered|received)|undeliver|fail|pending|not picked/.test(low) ? 'Not completed' : /deliver|completed|received/.test(low) ? 'Delivered' : '';
   let d = ''; const dm = t.match(/\b(\d{1,2})\s*[- ]?\s*(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?(?:[ ,-]*(\d{4}))?/i) || null, dn = t.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/);
   const base = (ref || TODAY).slice(0, 4);
   if (dm) { const y = dm[3] || base, mo = MON[dm[2].toLowerCase()]; d = y + '-' + String(mo).padStart(2, '0') + '-' + String(+dm[1]).padStart(2, '0'); if (!dm[3] && d > (ref || TODAY)) d = (+y - 1) + d.slice(4) }
   else if (dn) { const y = dn[3].length === 2 ? '20' + dn[3] : dn[3]; d = y + '-' + dn[2].padStart(2, '0') + '-' + dn[1].padStart(2, '0') }
-  const why = (t.split(':').slice(1).join(':') || '').trim();
+  let why = (t.split(':').slice(1).join(':') || '').trim(); if (/^\(?no reason/i.test(why)) why = '';
   return {d, items, amt, status, why, p: items.map(x => x.p + (x.n > 1 ? ' × ' + x.n : '')).join(', '), src: t};
 }
 /* last orders for this farmer from the call lists: the Last order column, or an order written in the reason / problem text. Newest first */
@@ -2039,6 +2039,15 @@ function listOrders(fid) { const out = []; S.uploads.forEach(u => (u.rows || [])
     const o = lo || parseOrderText(x.reason, ref) || parseOrderText(x.problem, ref) || parseOrderText(x.purpose, ref);
     if (o && (o.p || o.amt)) out.push(Object.assign({list: u.name, at: u.at}, o)) }));
   const seen = new Set(); return out.sort((a, b) => (b.d || b.at || '').localeCompare(a.d || a.at || '')).filter(o => { const k = o.d + '|' + o.p; if (seen.has(k)) return false; seen.add(k); return true }) }
+/* Last order box on the profile: orders read from call lists, with delivered / not delivered tag */
+function lastOrdBox(f) { return (() => { const L = listOrders(f.id); if (!L.length) return '';
+      const tag = st => st === 'Delivered' ? chip('ok', 'Delivered') : st === 'Cancelled' ? chip('hot', 'Cancelled') : st === 'Returned' ? chip('hot', 'Returned') : st ? chip('hot', 'Not delivered') : '';
+      const one = (o, i) => { const inCart = o.items.map(x => deskProduct(x.p)).filter(Boolean);
+        return `<div class="lo1${i ? ' old' : ''}"><div class="lo-h"><b>${o.d ? fmt(o.d) + ' order' : 'Order'}</b>${o.amt ? ` <span class="num">${rupee(o.amt)}</span>` : ''} ${tag(o.status)}</div>
+          ${o.items.length ? `<ul class="lo-items">${o.items.map(x => `<li>${esc(x.p)}${x.n > 1 ? ` <span class="num">× ${x.n}</span>` : ''}</li>`).join('')}</ul>` : `<div>${esc(o.p)}</div>`}
+          ${o.why ? `<div class="rm">${o.status && o.status !== 'Delivered' ? 'Why not delivered' : 'Note'}: ${esc(o.why)}</div>` : ''}
+          <div class="rm small">From list: ${esc(o.list || '')}${!i && inCart.length && o.status !== 'Delivered' ? ` · <button class="lk small" data-act="lastordcart" data-id="${f.id}" data-i="${i}">Put ${inCart.length === o.items.length ? 'these' : inCart.length} in the cart</button>` : ''}</div></div>` };
+      return `<div class="lastord"><span class="lbl2">Last order · from call list</span>${L.slice(0, 3).map(one).join('')}</div>` })() }
 /* a product written on a list → the desk's product, so it can go in the cart */
 function deskProduct(name) { const n = norm(name).replace(/packet|pkt|bottle|bag|kg|gm|ml|ltr|litre/g, ''); if (!n) return null;
   const L = Object.keys(PR).filter(sold); return L.find(p => norm(p) === norm(name)) || L.find(p => { const k = norm(p).replace(/packet|pkt|bottle|bag|kg|gm|ml|ltr|litre/g, ''); return k && (k.includes(n) || n.includes(k)) }) || null }
@@ -2144,6 +2153,7 @@ function renderFView() {
   el.innerHTML = `<div class="upin"><div class="uph"><div><span class="lbl2 g">Farmer profile · view only</span><h3>${esc(f.short)}</h3>
      <div class="rm">${esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ') || 'Village not filled')}${locv(f.pin) ? ' · ' + esc(f.pin) : ''} · <span class="num">${esc(fullPh(f.phone))}</span>${f.phone ? ` <button class="lk small" data-copy="${esc(f.phone)}">Copy</button>` : ''} · ${f.acres || 0} acres · rating ${r.sc} (${esc(r.band)})</div></div>
      <div class="acts"><button class="btn ghost sm" type="button" data-act="fvopen" data-id="${f.id}">Open full profile</button><button class="btn ghost sm" type="button" data-act="fvclose">Close</button></div></div>
+   ${lastOrdBox(f) ? `<section class="osec">${lastOrdBox(f)}</section>` : ''}
    <section class="osec"><h4>Crops</h4><ul class="fvl">${crops}</ul>${notesBox(f.id, true)}</section>
    <section class="osec"><h4>Calls and interactions <small class="rm">latest ${logs.length}</small></h4>${logs.length ? `<ul class="fvl">${logs.map(l => `<li><span class="num rm">${fmt(l.d)}${l.at ? ' ' + esc(l.at) : ''}</span> ${esc(l.ch)} · ${outHtml(l)}${l.topic ? ' · ' + esc(l.topic) : ''}${tsec(l) ? ` · <span class="tt">⏱ ${talk(tsec(l))}</span>` : ''}${l.note ? `<div>${esc(l.note)}</div>` : ''}</li>`).join('')}</ul>` : '<p class="rm" style="margin:0">No calls logged yet.</p>'}</section>
    <section class="osec"><h4>Orders</h4>${ords.length ? `<ul class="fvl">${ords.map(o => `<li><b>${esc(o.id)}</b>${otalk(o.id)} · ${fmt(o.date)} · <span class="st ${o.status.split(' ')[0]}">${esc(o.status)}</span><div>${o.items.length ? o.items.map(([p, q]) => q + ' × ' + esc(p)).join(', ') + ' · <b class="num">' + rupee(oval(o)) + '</b>' : '<span class="muted">Products to be confirmed by the service team</span>'}</div></li>`).join('')}</ul>` : '<p class="rm" style="margin:0">No orders yet.</p>'}</section>
@@ -2169,14 +2179,7 @@ function vFarmer() {
       <label class="field"><span>Pincode</span><input type="text" id="loc-pin" inputmode="numeric" maxlength="6" value="${esc(locv(f.pin))}" placeholder="6 digits"></label>
       <div class="acts"><button class="btn sm" type="submit">Save</button><button class="btn ghost sm" type="button" data-act="loccancel">Cancel</button></div></form>` : ''}
     <div class="facts"><span>${locv(f.village) || locv(f.district) ? esc([locv(f.village), locv(f.district)].filter(Boolean).join(', ')) : '<span class="muted">Village not filled</span>'}</span><span>Pincode ${locv(f.pin) ? `<b class="num">${esc(f.pin)}</b>` : '<span class="muted">not filled</span>'}${LOCED === f.id ? '' : ` <button class="lk small" type="button" data-act="locedit">${locv(f.village) && locv(f.district) && locv(f.pin) ? 'Edit' : 'Add'} location</button>`}</span><span><b class="num">${f.acres}</b> acres</span><span>Phone <b class="num">${esc(fullPh(f.phone))}</b> <button class="lk small" data-copy="${esc(f.phone)}">Copy</button></span><span>BSO <b>${esc((OPS.BSOS.find(b => b.id === f.bso) || {}).name || '–')}</b></span></div>
-    ${(() => { const L = listOrders(f.id); if (!L.length) return '';
-      const tag = st => st === 'Delivered' ? chip('ok', 'Delivered') : st === 'Cancelled' ? chip('hot', 'Cancelled') : st === 'Returned' ? chip('hot', 'Returned') : st ? chip('hot', 'Not delivered') : '';
-      const one = (o, i) => { const inCart = o.items.map(x => deskProduct(x.p)).filter(Boolean);
-        return `<div class="lo1${i ? ' old' : ''}"><div class="lo-h"><b>${o.d ? fmt(o.d) + ' order' : 'Order'}</b>${o.amt ? ` <span class="num">${rupee(o.amt)}</span>` : ''} ${tag(o.status)}</div>
-          ${o.items.length ? `<ul class="lo-items">${o.items.map(x => `<li>${esc(x.p)}${x.n > 1 ? ` <span class="num">× ${x.n}</span>` : ''}</li>`).join('')}</ul>` : `<div>${esc(o.p)}</div>`}
-          ${o.why ? `<div class="rm">${o.status && o.status !== 'Delivered' ? 'Why not delivered' : 'Note'}: ${esc(o.why)}</div>` : ''}
-          <div class="rm small">From list: ${esc(o.list || '')}${!i && inCart.length && o.status !== 'Delivered' ? ` · <button class="lk small" data-act="lastordcart" data-i="${i}">Put ${inCart.length === o.items.length ? 'these' : inCart.length} in the cart</button>` : ''}</div></div>` };
-      return `<div class="lastord"><span class="lbl2">Last order · from call list</span>${L.slice(0, 3).map(one).join('')}</div>` })()}
+    ${lastOrdBox(f)}
     ${cropSwitch(f)}
     ${notesBox(f.id)}
     <div class="chips" style="margin-top:6px">${f.lens ? chip('blue', 'Lens ID ' + f.id + ' · fetched from Lens') : f.uploaded ? chip('warm', 'New farmer from uploaded list') : f.sample ? SAMPLE : chip('ok', 'Lens ID ' + f.id)}${upOf(f.id).map(u => chip('upl', 'List: ' + u.name + ' · ' + fmt(u.at.slice(0, 10)))).join('')}${!f.pop.ok ? chip('solid', f.pop.nocrop ? 'No POP for this crop' : 'POP not filled') : ''}${(() => { const ok = histOf(f).filter(o => o.status !== 'Returned'); return ok.length ? chip('blue', ok.length + ' orders · ' + rupee(ok.reduce((t, o) => t + o.lines.reduce((u, l) => u + l.amt, 0), 0))) : chip('mute', 'No orders yet') })()}${(OPS.IVR[f.id] || []).map(x => chip('violet', 'IVR heard: ' + x)).join('')}${fu ? chip(fu.due < TODAY ? 'solid' : 'warm', 'Follow-up ' + relDue(fu.due)) : ''}</div>
@@ -3087,7 +3090,7 @@ let UPL = null;
 const UCOLS = {name: ['name', 'farmer', 'farmername', 'customer', 'customername', 'naam'], phone: ['phone', 'mobile', 'mobileno', 'mobilenumber', 'phoneno', 'phonenumber', 'contact', 'contactno', 'number'],
   id: ['lensid', 'farmerid', 'id', 'customerid', 'lenscode'], village: ['village', 'gram', 'gaon'], district: ['district', 'zila', 'jila'], pin: ['pincode', 'pin', 'postalcode', 'zip'],
   crop: ['crop', 'fasal', 'crop1', 'fasal1', 'firstcrop', 'crop1name'], variety: ['variety', 'seed', 'kism', 'seedvariety', 'variety1', 'seed1'], sow: ['sowingdate', 'sowing', 'sowdate', 'dateofsowing', 'transplantdate', 'transplanting', 'sown', 'buvai', 'sowingdate1', 'sowdate1', 'sowing1'],
-  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres', 'acres1', 'area1'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall'], pri: ['priority', 'pri'],
+  acres: ['acres', 'acre', 'land', 'area', 'landsize', 'landacres', 'acres1', 'area1'], reason: ['reason', 'purpose', 'remark', 'remarks', 'note', 'notes', 'callpurpose', 'whycall', 'whywearecalling', 'whycalling', 'callreason', 'reasonforcall', 'reasonforcalling', 'calltopic', 'context'], pri: ['priority', 'pri'],
   future: ['futurecrop', 'nextcrop', 'upcomingcrop', 'plannedcrop', 'futurecrops', 'agilifasal', 'aglifasal'], problem: ['problemdescription', 'problem', 'problems', 'issue', 'issuedescription', 'complaint', 'cropproblem', 'samasya'],
   wxd: ['weatherdamage', 'cropdamage', 'damage', 'weatherloss', 'weatherdamages', 'nuksan'], src: ['source', 'leadsource', 'datasource', 'channel'],
   cow: ['cows', 'cow', 'noofcows', 'cowcount', 'gaay', 'gay', 'gai'], buf: ['buffalo', 'buffaloes', 'buffalos', 'noofbuffalo', 'buffalocount', 'bhains', 'bhens', 'bhais'], goat: ['goat', 'goats', 'noofgoats', 'bakri', 'bakriyan'],
@@ -3650,7 +3653,7 @@ document.addEventListener('click', ev => {
   if (a === 'onck') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.nck = t.dataset.k; return renderOutcome() }
   if (a === 'oniwhy') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; OUT.niWhy = t.dataset.k; return renderOutcome() }
   if (a === 'onisave') return niSave();
-  if (a === 'lastordcart') { const f = FM[CUR], o = listOrders(f.id)[+t.dataset.i || 0]; if (!o) return; const bk = S.basket[f.id] = S.basket[f.id] || {}; let n = 0;
+  if (a === 'lastordcart') { const f = FM[t.dataset.id || CUR], o = listOrders(f.id)[+t.dataset.i || 0]; if (!o) return; const bk = S.basket[f.id] = S.basket[f.id] || {}; let n = 0;
     o.items.forEach(x => { const p = deskProduct(x.p); if (p) { bk[p] = Math.max(bk[p] || 0, x.n || 1); n++ } }); save(); rerender(); return toast(n ? n + ' product' + (n > 1 ? 's' : '') + ' from the last order put in the cart' : 'These products are not sold on the desk') }
   if (a === 'oneedadd') { readOutcomeForm(); const q = ($('o-needp').value || '').trim(), n = Math.max(1, Math.round(+$('o-needn').value || 1)), L = needList();
     const p = L.find(x => x.toLowerCase() === q.toLowerCase()) || (q.length >= 3 ? L.filter(x => x.toLowerCase().includes(q.toLowerCase())) : []).find((x, i, A) => A.length === 1);
