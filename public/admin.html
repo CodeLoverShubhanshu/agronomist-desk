@@ -313,8 +313,17 @@ function vOrders() {
    ${L.length ? `<div class="tw"><table><thead><tr><th>Date</th><th>Order</th><th>Agronomist</th><th>Farmer</th><th>Products</th><th class="n">Value</th><th class="n">Talk time</th><th>Status</th></tr></thead><tbody>
    ${L.map(o => `<tr><td class="num">${fmtD(o.date)}</td><td class="num rm">${esc(o.id)}</td><td>${esc(o.ag.name)}</td><td>${who(o.name, o.phone)}</td>
      <td>${(o.items || []).map(([p, q, v]) => `${esc(p)} <span class="rm">× ${q}</span>`).join('<br>')}</td><td class="n num"><b>${rupee(o.value)}</b>${o.disc ? `<div class="rm">${o.disc}% off</div>` : ''}</td><td class="n num">${o.sec ? talk(o.sec) : '<span class="rm">–</span>'}</td>
-     <td>${chip(DEAD.includes(o.status) ? 'hot' : o.status === 'Delivered' ? 'ok' : 'blue', o.status)}${o.approval ? ' ' + chip('warm', 'Approval') : ''}${o.urgent ? ' ' + chip('hot', 'Urgent') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No orders in this period.</p>'}</section>`;
+     <td>${chip(DEAD.includes(o.status) ? 'hot' : o.status === 'Delivered' ? 'ok' : 'blue', o.status)}${o.approval ? ' ' + chip('warm', 'Approval') : ''}${o.urgent ? ' ' + chip('hot', 'Urgent') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No orders in this period.</p>'}</section>
+  <section class="card" style="margin-top:18px"><h2>Find a missing order <small>an order the agronomist placed that is not in the list above</small></h2>
+   <form class="acts" data-lostform style="margin:8px 0"><input id="lostq" placeholder="Farmer name or phone, e.g. Shiv Bahadur" value="${esc(LOST.q)}" style="min-width:280px"><button class="btn" type="submit">Search all desks and backups</button></form>
+   ${LOST.busy ? '<p class="rm">Searching…</p>' : LOST.res ? (LOST.res.orders.length ? `<div class="tw"><table><thead><tr><th>Found in</th><th>Agronomist</th><th>Farmer</th><th>Order</th><th>Products</th><th>Status</th><th></th></tr></thead><tbody>
+   ${LOST.res.orders.map((x, i) => `<tr><td>${esc(x.from)}<div class="rm">${fmtT(x.savedAt)}</div></td><td>${esc(x.agronomist)}</td><td>${who(x.farmer.name, x.farmer.phone)}</td><td class="num rm">${esc(x.order.id)}<div>${fmtD(x.order.date)}</div></td>
+     <td>${(x.order.items || []).map(([p, q]) => `${esc(p)} <span class="rm">× ${q}</span>`).join('<br>')}</td><td>${esc(x.status || '')}</td>
+     <td>${x.onDesk ? chip('ok', 'On the desk') : `<button class="btn sm" type="button" data-lostfix="${i}">Put back on ${esc(x.agronomist)}’s desk</button>`}</td></tr>`).join('')}</tbody></table></div>`
+     : `<p class="empty">No order found for “${esc(LOST.q)}” on any desk or in the backups of the last 3 days.${LOST.res.farmers.length ? ' Farmer found on: ' + LOST.res.farmers.map(f => esc(f.agronomist) + ' (' + esc(f.name) + ')').join(', ') + '. The order was never saved from the agronomist’s device: ask them to open the desk on the same phone / laptop where they placed it, it is added back from there.' : ' This farmer is not on any desk.'}</p>`) : ''}
+  </section>`;
 }
+let LOST = {q: '', res: null, busy: false};
 
 /* ---------- farmers ---------- */
 /* Active farmer = at least 1 crop with a POP plan, or at least 1 cow / buffalo (from the desk's farmer details) */
@@ -608,6 +617,8 @@ document.addEventListener('click', async e => {
   if (t.dataset.cp) { e.stopPropagation(); return copyText(t.dataset.cp, 'Number copied: ' + maskPh(t.dataset.cp)) }
   if (t.hasAttribute('data-cpall')) { const P = [...new Set(farmerRows().map(f => f.phone).filter(Boolean))]; return copyText(P.join('\n'), P.length + ' numbers copied (one per line)') }
   if (t.hasAttribute('data-distall')) { DISTF = new Set(); DOPEN = false; return render() }
+  if (t.dataset.lostfix != null) { const x = LOST.res.orders[+t.dataset.lostfix]; t.disabled = true;
+    try { await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'restoreOrder', user: x.user, order: x.order, farmer: x.farmer})}); x.onDesk = true; toast('Order ' + x.order.id + ' put back on ' + x.agronomist + '’s desk'); await load() } catch (e) { toast(e.message); t.disabled = false } return }
   if (t.hasAttribute('data-qall')) {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'queueAll'})});
       const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
@@ -643,6 +654,8 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.closest('[data-lostform]')) { e.preventDefault(); LOST.q = $('lostq').value.trim(); if (LOST.q.length < 3) return toast('Type at least 3 letters');
+    LOST.busy = true; render(); try { LOST.res = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'findOrders', q: LOST.q})}) } catch (x) { toast(x.message) } LOST.busy = false; render(); return }
   const f = e.target.closest('[data-uform]'); if (!f) return; e.preventDefault();
   const v = n => f.elements[n] ? f.elements[n].value.trim() : undefined, id = f.dataset.uform;
   const body = {name: v('name'), hub: v('hub'), phone: v('phone'), target: {orders: v('t_orders'), revenue: v('t_revenue')}};

@@ -23,6 +23,37 @@ module.exports = route(async (req, res) => {
     if (me.role !== 'agronomist') return send(res, 403, { error: 'Read-only view: changes are not saved.' });
     const b = await readBody(req);
     if (!b.state || typeof b.state !== 'object' || Array.isArray(b.state)) return send(res, 400, { error: 'Nothing to save.' });
+    // Orders are never lost: an order already saved on this desk that this save does not carry (an older tab or device,
+    // "Keep this tab's version", a reset in the browser) is kept, in the state and in the report the admin reads.
+    let kept = [], keptOrd = {}, keptFarmers = [];
+    try {
+      const cur = (await query(`SELECT state->'newOrders' AS o, state->'ord' AS d, state->'addedF' AS a, state->'uploads' AS u FROM desk_state WHERE user_id = $1`, [me.id])).rows[0];
+      const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
+      const mine = arr(b.state.newOrders), have = new Map(mine.map(o => [o.id, o]));
+      const sig = o => o.f + '|' + o.date + '|' + JSON.stringify(arr(o.items).map(x => [x[0], x[1]]));
+      // a different order saved by another tab under the same ID is kept too, under a new ID
+      kept = cur ? arr(cur.o).filter(o => o.id && o.f && Array.isArray(o.items)).map(o => {
+        const m = have.get(o.id); if (!m) return o; if (sig(m) === sig(o)) return null;
+        let k = 2; while (have.has(o.id + '-' + k)) k++; const n = Object.assign({}, o, { id: o.id + '-' + k }); have.set(n.id, n);
+        if (cur.d && cur.d[o.id]) cur.d[n.id] = cur.d[o.id]; return n }).filter(o => o && !(have.get(o.id) && have.get(o.id) !== o && sig(have.get(o.id)) === sig(o))) : [];
+      kept = kept.filter(o => !mine.some(m => m.id === o.id));
+      if (kept.length) {
+        b.state.newOrders = mine.concat(kept);
+        const od = b.state.ord && typeof b.state.ord === 'object' && !Array.isArray(b.state.ord) ? b.state.ord : (b.state.ord = {});
+        kept.forEach(o => { if (cur.d && cur.d[o.id] && !od[o.id]) { od[o.id] = cur.d[o.id]; keptOrd[o.id] = cur.d[o.id] } });
+        const fh = new Set(); arr(b.state.uploads).forEach(u => arr(u.farmers).forEach(f => fh.add(f.id))); arr(b.state.addedF).forEach(f => fh.add(f.id));
+        const pool = arr(cur.a).concat(...arr(cur.u).map(u => arr(u.farmers)));
+        kept.forEach(o => { if (fh.has(o.f)) return; const f = pool.find(x => x.id === o.f); if (f) { const g = Object.assign({}, f, { added: true }); (b.state.addedF = arr(b.state.addedF)).push(g); keptFarmers.push(g); fh.add(f.id) } });
+        if (b.report && typeof b.report === 'object') {
+          const R = arr(b.report.orders), rh = new Set(R.map(o => o.id)), nm = {}; arr(b.report.farmers).concat(pool).forEach(f => { if (f && f.id && !nm[f.id]) nm[f.id] = f });
+          kept.forEach(o0 => { if (rh.has(o0.id)) return; const o = Object.assign({}, o0, keptOrd[o0.id] || (cur.d && cur.d[o0.id]) || {}), f = nm[o.f] || {};
+            const items = o.items.map(x => [x[0], x[1], Math.round(Number(x[2]) * Number(x[1]) || 0)]);
+            R.push({ id: o.id, f: o.f, name: f.name || '', phone: f.phone || '', date: o.date, status: o.status, store: o.store, disc: o.disc || 0, urgent: !!o.urgent, approval: !!o.approval, fromCall: !!o.fromCall, items, value: Math.round(items.reduce((t, x) => t + x[2], 0) * (1 - (Number(o.disc) || 0) / 100)), sec: o.sec || null }) });
+          b.report.orders = R;
+        }
+        audit(me.id, 'orders_kept', { ids: kept.map(o => o.id) }).catch(() => {});
+      }
+    } catch (e) { console.error('keep orders', e.message) }
     const st = JSON.stringify(b.state), rp = b.report && typeof b.report === 'object' ? JSON.stringify(b.report) : null;
     const force = b.force === true;
     const { rows } = await query(
@@ -62,6 +93,7 @@ module.exports = route(async (req, res) => {
     if (force) audit(me.id, 'save_forced', { version: rows[0].version });
     const out = { version: rows[0].version, updated_at: rows[0].updated_at };
     if (rows[0].kept > 0) out.adminLists = rows[0].kept;
+    if (kept.length) { out.keptOrders = kept; out.keptOrd = keptOrd; out.keptFarmers = keptFarmers }
     if (Array.isArray(rows[0].removed) && rows[0].removed.length) out.removedLists = rows[0].removed;
     return send(res, 200, out);
   }

@@ -1123,6 +1123,19 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
   function fatal(msg) {
     $('view').innerHTML = '<section class="card"><h2>Could not open the desk</h2><p class="sub">' + escH(msg) + '</p><div class="acts"><button class="btn" type="button" onclick="location.reload()">Try again</button><a class="btn ghost" href="/">Sign in page</a></div></section>';
   }
+  /* orders are never thrown away: an order kept on this device (an older tab, a save that failed, "Load the latest")
+     is added back to the desk loaded from the server if it is not there */
+  function keepOrders(st, from) {
+    if (!from || !Array.isArray(from.newOrders) || !from.newOrders.length) return 0;
+    st.newOrders = Array.isArray(st.newOrders) ? st.newOrders : []; var have = {}, n = 0; st.newOrders.forEach(function (o) { if (o && o.id) have[o.id] = 1 });
+    var fh = {}; (st.uploads || []).forEach(function (u) { (u.farmers || []).forEach(function (f) { fh[f.id] = 1 }) }); (st.addedF || []).forEach(function (f) { fh[f.id] = 1 });
+    from.newOrders.forEach(function (o) { if (!o || !o.id || have[o.id]) return; st.newOrders.push(o); have[o.id] = 1; n++;
+      if (from.ord && from.ord[o.id]) { st.ord = st.ord || {}; if (!st.ord[o.id]) st.ord[o.id] = from.ord[o.id] }
+      if (!fh[o.f]) { var pool = (from.addedF || []).slice(); (from.uploads || []).forEach(function (u) { pool = pool.concat(u.farmers || []) });
+        pool.some(function (f) { if (f && f.id === o.f) { (st.addedF = st.addedF || []).push(Object.assign({}, f, {added: true})); fh[f.id] = 1; return true } }) } });
+    if (n) B.keptOrders = n; return n;
+  }
+  B.keepOrders = keepOrders;
   function backup() { if (B.readOnly) return; try { localStorage.setItem(bkKey(), JSON.stringify({v: B.version, at: Date.now(), state: B.state})) } catch (e) {} }
   function dropBackup() { try { localStorage.removeItem(bkKey()) } catch (e) {} }
 
@@ -1141,6 +1154,8 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
       if (r.status === 413) throw new Error('too big');
       if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
       B.version = j.version; retryMs = 3000; lastOk = new Date(); stopped = false;
+      if (Array.isArray(j.keptOrders) && j.keptOrders.length && keepOrders(B.state, {newOrders: j.keptOrders, ord: j.keptOrd || {}, addedF: j.keptFarmers || []})) {
+        if (typeof rerender === 'function') { try { rerender(); if (typeof toast === 'function') toast(j.keptOrders.length + ' order' + (j.keptOrders.length > 1 ? 's' : '') + ' from another tab or device kept on your desk') } catch (e) {} } }
       if (j.removedLists && B.state.uploads) { var chg = false; B.state.uploads.forEach(function (u) { if (!u.removed && j.removedLists.indexOf(u.id) >= 0) { u.removed = true; chg = true } });
         if (chg && typeof rerender === 'function') { try { rerender(); if (typeof toast === 'function') toast('Your admin removed a call list from your queue') } catch (e) {} } }
       if (j.adminLists) { var nb = bar('', '<b>Your admin added a new call list to your desk.</b> <span class="sp"></span><button type="button" id="gdNewList">Load it</button>'); $('gdNewList').onclick = function () { flush().then(function () { location.reload() }) } }
@@ -1154,7 +1169,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
   }
   function conflict() {
     var el = bar('', '<b class="gd-conf">This desk was changed in another tab or on another device.</b> <span class="sp"></span><button type="button" id="gdLatest">Load the latest</button><button type="button" id="gdMine">Keep this tab’s version</button>');
-    $('gdLatest').onclick = function () { try { localStorage.setItem(bkKey() + '_skip', '1') } catch (e) {} location.reload() };
+    $('gdLatest').onclick = function () { try { backup(); localStorage.setItem(bkKey() + '_skip', '1') } catch (e) {} location.reload() };
     $('gdMine').onclick = function () { el.hidden = true; stopped = false; dirty = true; flush(true) };
   }
   B.save = function () {
@@ -1228,7 +1243,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
             (bk.state.uploads || []).forEach(function (u) { if (gone.indexOf(u.id) >= 0) u.removed = true }) }
           if (st.adminClear) bk.state.adminClear = st.adminClear;   /* an admin clear made on the server always wins over work kept on this device */
           st = bk.state; dirty = true; B.restored = true }
-        else if (bk) dropBackup() } catch (e) {}
+        else if (bk) { if (keepOrders(st, bk.state)) dirty = true; dropBackup() } } catch (e) {}
     }
     B.state = st;
     // production: no built-in sample farmers, calls, orders or Lens records; every agronomist starts with an empty desk
@@ -1245,6 +1260,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
     var code = $('deskMain').textContent, s = document.createElement('script');
     s.textContent = code; document.body.appendChild(s);
     if (B.adminView && qs.get('upload') === '1') setTimeout(function () { var b = document.querySelector('[data-act="upopen"]'); if (b) b.click() }, 300);
+    if (B.keptOrders && !B.restored) { status('pending', 'Saving…'); setTimeout(function () { if (typeof toast === 'function') toast(B.keptOrders + ' order' + (B.keptOrders > 1 ? 's' : '') + ' kept on this device added back to your desk'); flush() }, 300) }
     if (B.restored) { status('pending', 'Saving…'); setTimeout(function () { if (typeof toast === 'function') toast('Changes kept on this device were restored'); flush() }, 300) }
   }
 

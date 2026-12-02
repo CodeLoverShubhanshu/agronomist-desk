@@ -57,6 +57,53 @@ module.exports = route(async (req, res) => {
     });
     return send(res, 200, { today, agronomists });
   }
+  // {action:'findOrders', q} → orders for farmers whose name or phone matches q, on every desk now, in the daily backup copies
+  //   (last 3 days) and in desk-reset backups; each says whether it is on the desk now. {action:'restoreOrder', user, order, farmer}
+  //   puts one back on that desk (state + the report the admin reads). No version bump: the open desk keeps saving and keeps it.
+  if (b.action === 'findOrders') {
+    const q = String(b.q || '').trim(); if (q.length < 3) return send(res, 400, { error: 'Type at least 3 letters of the farmer name or phone.' });
+    const like = '%' + q.replace(/[%_\\]/g, '') + '%';
+    const pick = (src) => `SELECT u.id AS uid, u.name AS ag, ${src.label} AS src, ${src.at} AS at,
+        (SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb) FROM (
+           SELECT f FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.state->'uploads') = 'array' THEN x.state->'uploads' ELSE '[]'::jsonb END) up,
+             jsonb_array_elements(CASE WHEN jsonb_typeof(up->'farmers') = 'array' THEN up->'farmers' ELSE '[]'::jsonb END) f
+           UNION ALL SELECT f FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.state->'addedF') = 'array' THEN x.state->'addedF' ELSE '[]'::jsonb END) f) z
+         WHERE f->>'name' ILIKE $1 OR f->>'phone' ILIKE $1) AS farmers,
+        CASE WHEN jsonb_typeof(x.state->'newOrders') = 'array' THEN x.state->'newOrders' ELSE '[]'::jsonb END AS orders,
+        CASE WHEN jsonb_typeof(x.state->'ord') = 'object' THEN x.state->'ord' ELSE '{}'::jsonb END AS ord
+      FROM ${src.from} JOIN users u ON u.id = ${src.uid} WHERE x.state::text ILIKE $1`;
+    const { rows } = await query([
+      pick({ label: `'Desk now'`, at: 'x.updated_at', from: 'desk_state x', uid: 'x.user_id' }),
+      pick({ label: `'Backup ' || to_char(x.day, 'DD Mon')`, at: 'x.saved_at', from: 'desk_snapshots x', uid: 'x.user_id' }),
+      pick({ label: `'Desk reset backup'`, at: 'a.at', from: `(SELECT detail->'state' AS state, (detail->>'agronomist')::int AS ag, at FROM audit_log WHERE action = 'desk_reset_backup') a CROSS JOIN LATERAL (SELECT a.state) x`, uid: 'a.ag' })
+    ].join(' UNION ALL ') + ' ORDER BY at DESC', [like]);
+    const now = {}; rows.filter(r => r.src === 'Desk now').forEach(r => { now[r.uid] = new Set((r.orders || []).map(o => o && o.id)) });
+    const seen = new Set(), out = [];
+    rows.forEach(r => { const F = {}; (r.farmers || []).forEach(f => { if (f && f.id) F[f.id] = f });
+      (r.orders || []).forEach(o => { if (!o || !o.id || !F[o.f]) return; const k = r.uid + '|' + o.id; if (seen.has(k)) return; seen.add(k);
+        const st = Object.assign({}, o, (r.ord || {})[o.id] || {});
+        out.push({ user: r.uid, agronomist: r.ag, from: r.src, savedAt: r.at, onDesk: !!(now[r.uid] && now[r.uid].has(o.id)), order: o, status: st.status, farmer: F[o.f] }) }) });
+    const farmers = []; rows.filter(r => r.src === 'Desk now').forEach(r => (r.farmers || []).forEach(f => farmers.push({ user: r.uid, agronomist: r.ag, id: f.id, name: f.name, phone: f.phone, village: f.village })));
+    return send(res, 200, { orders: out, farmers });
+  }
+  if (b.action === 'restoreOrder') {
+    const uid = Number(b.user), o = b.order, f = b.farmer;
+    if (!uid || !o || !o.id || !o.f || !Array.isArray(o.items)) return send(res, 400, { error: 'Pick an order to restore.' });
+    const cur = (await query(`SELECT state, report FROM desk_state WHERE user_id = $1`, [uid])).rows[0];
+    if (!cur) return send(res, 404, { error: 'Desk not found.' });
+    const S = cur.state && typeof cur.state === 'object' ? cur.state : {}, arr = v => Array.isArray(v) ? v : [];
+    if (arr(S.newOrders).some(x => x && x.id === o.id)) return send(res, 200, { ok: true, already: true });
+    S.newOrders = arr(S.newOrders).concat([o]);
+    const has = arr(S.uploads).some(u => arr(u.farmers).some(x => x && x.id === o.f)) || arr(S.addedF).some(x => x && x.id === o.f);
+    if (!has && f && f.id === o.f) S.addedF = arr(S.addedF).concat([Object.assign({}, f, { added: true })]);
+    const R = cur.report && typeof cur.report === 'object' ? cur.report : null;
+    if (R) { const items = o.items.map(x => [x[0], x[1], Math.round(Number(x[2]) * Number(x[1]) || 0)]);
+      R.orders = arr(R.orders).filter(x => x && x.id !== o.id).concat([{ id: o.id, f: o.f, name: (f && f.name) || '', phone: (f && f.phone) || '', date: o.date, status: o.status || 'Placed', store: o.store, disc: o.disc || 0,
+        urgent: !!o.urgent, approval: !!o.approval, fromCall: !!o.fromCall, items, value: Math.round(items.reduce((t, x) => t + x[2], 0) * (1 - (Number(o.disc) || 0) / 100)), sec: o.sec || null }]) }
+    await query(`UPDATE desk_state SET state = $2::jsonb, report = COALESCE($3::jsonb, report), updated_at = now() WHERE user_id = $1`, [uid, JSON.stringify(S), R ? JSON.stringify(R) : null]);
+    await audit(me.id, 'order_restored', { user: uid, id: o.id, f: o.f });
+    return send(res, 200, { ok: true });
+  }
   if (b.action === 'clearedLog') {
     const { rows } = await query(`SELECT at, detail FROM audit_log WHERE action = 'queue_cleared' ORDER BY at DESC LIMIT 200`);
     return send(res, 200, { clears: rows.map(r => ({ at: r.at, agronomist: r.detail && r.detail.agronomist, name: r.detail && r.detail.name, types: r.detail && r.detail.mark && r.detail.mark.types, items: (r.detail && r.detail.items) || [] })) });
