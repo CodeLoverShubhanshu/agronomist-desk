@@ -1185,6 +1185,13 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
     if (!r || !r.ok) throw new Error(j.error || 'The list was not saved.');
     B.version = j.version; B.updated = j.updated_at; return j;
   };
+  /* admin view: an order the admin places here is saved to this agronomist's desk (only the order) */
+  B.adminOrder = async function (order, farmer) {
+    var r = await fetch('/api/admin/upload', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({user: B.owner.id, order: order, farmer: farmer})}).catch(function () { return null });
+    var j = r ? await r.json().catch(function () { return {} }) : {error: 'Not connected. Check the internet and try again.'};
+    if (!r || !r.ok) throw new Error(j.error || 'The order was not saved.');
+    B.version = j.version; B.updated = j.updated_at; return j;
+  };
   /* admin view: removing a call list from the queue is saved to this agronomist's desk too */
   B.adminRemoveList = async function (listId) {
     var r = await fetch('/api/admin/upload', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify({user: B.owner.id, remove: listId})}).catch(function () { return null });
@@ -1204,7 +1211,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
       ? '<span class="sync ro" id="syncst">Read-only</span><a class="ab" href="/admin">Back to admin</a>'
       : '<span class="sync ok" id="syncst">Saved</span><button class="ab" type="button" id="gdPw">Password</button><button class="ab" type="button" id="gdOut">Sign out</button>';
     if (B.readOnly) {
-      bar('ro', '<b>Viewing ' + escH(o.name) + '’s desk</b> (read-only, as admin ' + escH(v.name) + '). Last saved ' + (B.updated ? new Date(B.updated).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : 'never') + '. Anything you click here is not saved, except <b>Upload list</b>: a call list you upload here is added to ' + escH(o.name) + '’s call queue. <span class="sp"></span><a href="/admin">Back to admin</a>');
+      bar('ro', '<b>Viewing ' + escH(o.name) + '’s desk</b> (read-only, as admin ' + escH(v.name) + '). Last saved ' + (B.updated ? new Date(B.updated).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : 'never') + '. Anything you click here is not saved, except <b>Upload list</b> (added to ' + escH(o.name) + '’s call queue) and <b>Place order</b>: open a farmer, add products from <b>Products</b> and place the order on ' + escH(o.name) + '’s desk. <span class="sp"></span><a href="/admin">Back to admin</a>');
       return;
     }
     $('gdOut').onclick = async function () {
@@ -1259,6 +1266,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
   function run() {
     var code = $('deskMain').textContent, s = document.createElement('script');
     s.textContent = code; document.body.appendChild(s);
+    if (B.adminView && qs.get('order') === '1') setTimeout(function () { try { go('farmers'); toast('Open a farmer, then Products → add products → Create order') } catch (e) {} }, 300);
     if (B.adminView && qs.get('upload') === '1') setTimeout(function () { var b = document.querySelector('[data-act="upopen"]'); if (b) b.click() }, 300);
     if (B.keptOrders && !B.restored) { status('pending', 'Saving…'); setTimeout(function () { if (typeof toast === 'function') toast(B.keptOrders + ' order' + (B.keptOrders > 1 ? 's' : '') + ' kept on this device added back to your desk'); flush() }, 300) }
     if (B.restored) { status('pending', 'Saving…'); setTimeout(function () { if (typeof toast === 'function') toast('Changes kept on this device were restored'); flush() }, 300) }
@@ -2958,7 +2966,7 @@ function drawer(open) {
     <span class="g">Total</span><span class="n g">${rupee(sub * (1 - tot / 100))}</span></div>
     ${need ? `<p class="note warm" style="margin-top:6px">${tot}% is above the ${dsc.cap}% limit. This order will need manager approval.</p>` : ''}
     <div class="form" style="margin-top:8px"><label class="field"><span>Preferred delivery date</span><input type="date" id="bk-pref" min="${TODAY}"></label><label class="ck"><input type="checkbox" id="bk-urg"> Urgent</label></div>
-    <div class="acts" style="margin-top:8px">${openO.length ? `<button class="btn" data-act="border" data-to="${openO[0].id}">Add to open order ${openO[0].id}</button><button class="btn ghost" data-act="border">New order</button>` : `<button class="btn" data-act="border">Create order</button>`}<button class="btn ghost" data-act="bclear">Clear</button></div>
+    <div class="acts" style="margin-top:8px">${window.__BOOT.adminView ? `<button class="btn" data-act="border">Create order on ${esc(window.__BOOT.owner.name)}’s desk</button>` : openO.length ? `<button class="btn" data-act="border" data-to="${openO[0].id}">Add to open order ${openO[0].id}</button><button class="btn ghost" data-act="border">New order</button>` : `<button class="btn" data-act="border">Create order</button>`}<button class="btn ghost" data-act="bclear">Clear</button></div>
     ${openO.length ? `<p class="rm">Adding to the open order avoids a second order for the same farmer.</p>` : ''}` : '<p class="small muted" style="margin:0">Add products to build an order. Prices are the exact farmer prices from the price list, with no discount.</p>'}</div>`;
   el.hidden = false; $('scrim').hidden = false;
 }
@@ -3563,7 +3571,7 @@ function vAfter() {
   return `<div class="pagehead"><div><h2>After calls</h2><p>Every call ends in one of three places.</p></div></div>
   <div class="after3">
    <section class="card acol"><div class="ach o"><h3>Orders</h3><span>${ords.length}</span></div><p class="rm">Handled by the service team: stock, delivery and payment.</p>
-    ${ords.length ? `<ul class="alist">${ords.map(o => { const f = FM[o.f]; return f ? `<li><div>${who(f)}<div class="rw">${o.items.length ? o.items.map(([p, q]) => q + ' × ' + esc(p)).join(', ') : '<span class="muted">Products to be confirmed by the service team</span>'}</div><div class="rm num">${esc(o.id)}${otalk(o.id)} · ${fmt(o.date)}${o.items.length ? ' · ' + rupee(oval(o)) : ''}${o.fromCall || S.newOrders.some(n => n.id === o.id) ? '' : ' · ' + 'sample'}</div></div><span class="st ${o.status.split(' ')[0]}">${esc(o.status)}</span></li>` : '' }).join('')}</ul>` : '<p class="empty">No orders yet.</p>'}</section>
+    ${ords.length ? `<ul class="alist">${ords.map(o => { const f = FM[o.f]; return f ? `<li><div>${who(f)}<div class="rw">${o.items.length ? o.items.map(([p, q]) => q + ' × ' + esc(p)).join(', ') : '<span class="muted">Products to be confirmed by the service team</span>'}</div><div class="rm num">${esc(o.id)}${otalk(o.id)} · ${fmt(o.date)}${o.items.length ? ' · ' + rupee(oval(o)) : ''}${o.fromCall || S.newOrders.some(n => n.id === o.id) ? '' : ' · ' + 'sample'}${o.byAdmin ? ' · placed by admin' : ''}</div></div><span class="st ${o.status.split(' ')[0]}">${esc(o.status)}</span></li>` : '' }).join('')}</ul>` : '<p class="empty">No orders yet.</p>'}</section>
    <section class="card acol"><div class="ach c"><h3>Callbacks</h3><span>${cbs.length}</span></div><p class="rm">Yours to call back. Due ones are in today's call queue.</p>
     ${cbs.length ? `<ul class="alist">${cbs.map(x => { const f = FM[x.f]; if (!f) return ''; const late = x.due < TODAY;
       return `<li><div>${who(f)}<div class="rw">${esc(x.why)}</div>${BUSY_WHY.includes(x.reason) ? `<div class="rm" style="font-size:12px">${x.reason === BUSY_WHY[0] ? 'Busy · call later' : 'Not reachable · ' + esc(x.reason)}</div>` : ''}</div><div class="arr"><span class="chip ${late ? 'solid' : x.due === TODAY ? 'warm' : 'blue'}">${late ? relDue(x.due) : x.due === TODAY ? 'Today' : fmt(x.due)}${x.time ? ' · ' + esc(x.time) : ''}</span><div class="acts" style="justify-content:flex-end">${x.due <= TODAY ? `<button class="btn sm" data-act="gocall" data-id="${f.id}">${CALLING === f.id ? 'On call' : 'Call'}</button>` : ''}<button class="btn ghost sm" data-act="resch" data-id="${x.id}">Reschedule</button></div></div></li>` }).join('')}</ul>` : '<p class="empty">No callbacks set.</p>'}</section>
@@ -3757,6 +3765,15 @@ document.addEventListener('click', ev => {
     const recSet = new Set(recs(f).now.map(x => x.product)); S.recStats.rec += recSet.size; S.recStats.ordered += lines.filter(([p]) => recSet.has(p)).length;
     const sub = lines.reduce((s, [p, n]) => s + price(p) * n, 0), dsc = discount(f, sub), ex = 0;
     const pref = $('bk-pref').value || null, urg = $('bk-urg').checked, to = t.dataset.to;
+    if (window.__BOOT.adminView) { if (to) return toast('As admin you can place a new order. Adding to an existing order is done on the agronomist’s desk.');
+      const sid0 = storeOf(f), st = OPS.STORES[sid0], sid = st.load >= 90 && st.alt ? st.alt : sid0, B = window.__BOOT;
+      const ord = {id: nextOid(), f: f.id, date: TODAY, items: priced(lines), store: sid, pref, urgent: urg, disc: dsc.r};
+      const lbl = t.textContent; t.disabled = true; t.textContent = 'Placing…';
+      B.adminOrder(ord, {id: f.id, name: f.name || f.short, phone: f.phone, village: f.village, district: f.district, pin: f.pin, crop: f.crop || null, variety: f.variety || null, sow: f.sow || null, acres: f.acres})
+        .then(j => { S.newOrders.push(j.order); S.log.push({f: f.id, d: TODAY, ch: 'Note', topic: 'Order', out: 'Order placed by admin', note: j.order.id + ' (placed by ' + (B.viewer && B.viewer.name) + ')', by: 'Admin'}); S.basket[f.id] = {};
+          drawer(false); FTAB = 'orders'; rerender(); toast(j.order.id + ' placed on ' + B.owner.name + '’s desk') })
+        .catch(e => { t.disabled = false; t.textContent = lbl; toast(e.message) });
+      return }
     if (to) { const o = allOrders().find(z => z.id === to), items = o.items.map(x => x.slice());
       lines.forEach(([p, n]) => { const e = items.find(x => x[0] === p); if (e) e[1] += n; else items.push([p, n, price(p)]) });
       S.ord[to] = Object.assign(S.ord[to] || {}, {items, pref: pref || o.pref, urgent: urg || o.urgent}); toast('Added to ' + to);
@@ -3859,7 +3876,7 @@ function deskReport() {
   const Q = callQueue(), fu = allFup();
   const orders = [...new Map(S.newOrders.map(o => [o.id, o])).values()].map(o0 => { const o = Object.assign({}, o0, S.ord[o0.id] || {});
     return {id: o.id, f: o.f, name: nm(o.f), phone: ph(o.f), date: o.date, status: o.status, store: o.store, disc: o.disc || 0, urgent: !!o.urgent, approval: !!o.approval, fromCall: !!o.fromCall,
-      items: o.items.map(x => [x[0], x[1], Math.round(lineAmt(x))]), value: Math.round(oval(o)), sec: orderSec(o.id)} });
+      items: o.items.map(x => [x[0], x[1], Math.round(lineAmt(x))]), value: Math.round(oval(o)), sec: orderSec(o.id), byAdmin: o.byAdmin || null} });
   return {
     v: 1, at: new Date().toISOString(), today: TODAY,
     farmers: F.filter(f => !f.sample).map(f => ({id: f.id, name: f.short, phone: f.phone, village: f.village, district: f.district, pin: f.pin, crop: f.cropName, variety: f.variety || '',

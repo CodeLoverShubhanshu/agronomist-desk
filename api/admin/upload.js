@@ -10,6 +10,31 @@ module.exports = route(async (req, res) => {
   const b = await readBody(req), uid = Number(b.user), u = b.upload;
   const { rows: who } = await query(`SELECT id, name FROM users WHERE id = $1 AND role = 'agronomist'`, [uid]);
   if (!who[0]) return send(res, 404, { error: 'Agronomist not found.' });
+  // POST {user, order, farmer} → the admin places an order on this agronomist's desk (state + the report the overview reads).
+  // No version bump: the agronomist's open desk keeps saving, and every save keeps orders already on the server.
+  if (b.order) {
+    const o = b.order, f = b.farmer, arr = v => Array.isArray(v) ? v : [];
+    if (!o.id || !o.f || !Array.isArray(o.items) || !o.items.length) return send(res, 400, { error: 'Add at least one product to the order.' });
+    const items0 = o.items.filter(x => Array.isArray(x) && x[0] && Number(x[1]) > 0).map(x => [String(x[0]), Math.round(Number(x[1])), Number(x[2]) || 0]);
+    if (!items0.length) return send(res, 400, { error: 'Add at least one product to the order.' });
+    const cur = (await query(`SELECT state, report FROM desk_state WHERE user_id = $1`, [uid])).rows[0];
+    if (!cur) return send(res, 404, { error: 'This desk has not been opened yet.' });
+    const S = cur.state && typeof cur.state === 'object' ? cur.state : {};
+    let id = String(o.id); const used = new Set(arr(S.newOrders).map(x => x && x.id)); let k = 2; while (used.has(id)) id = String(o.id) + '-' + k++;
+    const ord = { id, f: String(o.f), date: String(o.date || '').slice(0, 10), items: items0, status: 'Placed', store: o.store || null, pref: o.pref || null, urgent: !!o.urgent, urgentWhy: '',
+      disc: Number(o.disc) || 0, approval: false, fromCall: false, byAdmin: me.name, at: new Date().toISOString() };
+    S.newOrders = arr(S.newOrders).concat([ord]);
+    S.log = arr(S.log).concat([{ f: ord.f, d: ord.date, ch: 'Note', topic: 'Order', out: 'Order placed by admin', note: id + ': ' + items0.map(x => x[1] + ' × ' + x[0]).join(', ') + ' (placed by ' + me.name + ')', by: 'Admin ' + me.name }]);
+    const has = arr(S.uploads).some(u => arr(u.farmers).some(x => x && x.id === ord.f)) || arr(S.addedF).some(x => x && x.id === ord.f);
+    if (!has && f && f.id === ord.f) S.addedF = arr(S.addedF).concat([Object.assign({}, f, { added: true })]);
+    const R = cur.report && typeof cur.report === 'object' ? cur.report : { orders: [] };
+    const items = items0.map(x => [x[0], x[1], Math.round(x[2] * x[1])]);
+    R.orders = arr(R.orders).concat([{ id, f: ord.f, name: (f && f.name) || '', phone: (f && f.phone) || '', date: ord.date, status: 'Placed', store: ord.store, disc: ord.disc, urgent: ord.urgent, approval: false, fromCall: false,
+      items, value: Math.round(items.reduce((t, x) => t + x[2], 0) * (1 - ord.disc / 100)), sec: null, byAdmin: me.name }]);
+    const { rows } = await query(`UPDATE desk_state SET state = $2::jsonb, report = $3::jsonb, updated_at = now() WHERE user_id = $1 RETURNING version, updated_at`, [uid, JSON.stringify(S), JSON.stringify(R)]);
+    await audit(me.id, 'admin_order', { user: uid, id, f: ord.f, items: items0 });
+    return send(res, 200, { version: rows[0].version, updated_at: rows[0].updated_at, order: ord, owner: who[0].name });
+  }
   if (b.remove) {
     const mark = col => `CASE WHEN jsonb_typeof(${col}->'uploads') = 'array' THEN jsonb_set(${col}, '{uploads}',
         COALESCE((SELECT jsonb_agg(CASE WHEN e->>'id' = $2 THEN e || '{"removed": true}'::jsonb ELSE e END) FROM jsonb_array_elements(${col}->'uploads') e), '[]'::jsonb)) ELSE ${col} END`;

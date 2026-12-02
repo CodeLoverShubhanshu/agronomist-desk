@@ -309,11 +309,14 @@ function vOrders() {
    <div class="kpi g"><span>Value</span><b class="num">${rupee(live.reduce((t, o) => t + (o.value || 0), 0))}</b><small>at list prices</small></div>
    <div class="kpi w"><span>Avg talk time per order</span><b class="num">${(() => { const T = live.filter(o => o.sec); return T.length ? talk(Math.round(T.reduce((t, o) => t + o.sec, 0) / T.length)) : '–' })()}</b><small>${live.filter(o => o.sec).length} timed order calls</small></div>
    <div class="kpi r"><span>Urgent</span><b class="num">${L.filter(o => o.urgent).length}</b><small>marked urgent on the call</small></div></div>
+  <section class="card" style="margin-top:18px"><h2>Create an order <small>for any agronomist’s farmer · it shows on their desk, in Orders and on the Overview</small></h2>
+   <form class="acts" data-neworder style="margin:8px 0"><select id="noag" aria-label="Agronomist">${USERS.filter(u => u.role === 'agronomist' && u.active).map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select><button class="btn" type="submit">Open their desk to place the order</button></form>
+   <p class="rm" style="margin:0">On their desk: open the farmer (Farmers or the call queue) → <b>Products</b> → add products → <b>Create order</b>. The order is marked “placed by admin”.</p></section>
   <section class="card" style="margin-top:18px">${filters('', 'orders')}
    ${L.length ? `<div class="tw"><table><thead><tr><th>Date</th><th>Order</th><th>Agronomist</th><th>Farmer</th><th>Products</th><th class="n">Value</th><th class="n">Talk time</th><th>Status</th></tr></thead><tbody>
    ${L.map(o => `<tr><td class="num">${fmtD(o.date)}</td><td class="num rm">${esc(o.id)}</td><td>${esc(o.ag.name)}</td><td>${who(o.name, o.phone)}</td>
      <td>${(o.items || []).map(([p, q, v]) => `${esc(p)} <span class="rm">× ${q}</span>`).join('<br>')}</td><td class="n num"><b>${rupee(o.value)}</b>${o.disc ? `<div class="rm">${o.disc}% off</div>` : ''}</td><td class="n num">${o.sec ? talk(o.sec) : '<span class="rm">–</span>'}</td>
-     <td>${chip(DEAD.includes(o.status) ? 'hot' : o.status === 'Delivered' ? 'ok' : 'blue', o.status)}${o.approval ? ' ' + chip('warm', 'Approval') : ''}${o.urgent ? ' ' + chip('hot', 'Urgent') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No orders in this period.</p>'}</section>
+     <td>${chip(DEAD.includes(o.status) ? 'hot' : o.status === 'Delivered' ? 'ok' : 'blue', o.status)}${o.approval ? ' ' + chip('warm', 'Approval') : ''}${o.urgent ? ' ' + chip('hot', 'Urgent') : ''}${o.byAdmin ? ' ' + chip('violet', 'By admin') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No orders in this period.</p>'}</section>
   <section class="card" style="margin-top:18px"><h2>Find a missing order <small>an order the agronomist placed that is not in the list above</small></h2>
    <form class="acts" data-lostform style="margin:8px 0"><input id="lostq" placeholder="Farmer name or phone, e.g. Shiv Bahadur" value="${esc(LOST.q)}" style="min-width:280px"><button class="btn" type="submit">Search all desks and backups</button></form>
    ${LOST.busy ? '<p class="rm">Searching…</p>' : LOST.res ? (LOST.res.orders.length ? `<div class="tw"><table><thead><tr><th>Found in</th><th>Agronomist</th><th>Farmer</th><th>Order</th><th>Products</th><th>Status</th><th></th></tr></thead><tbody>
@@ -654,6 +657,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.closest('[data-neworder]')) { e.preventDefault(); const v = $('noag').value; if (v) location.href = '/desk?as=' + v + '&order=1'; return }
   if (e.target.closest('[data-lostform]')) { e.preventDefault(); LOST.q = $('lostq').value.trim(); if (LOST.q.length < 3) return toast('Type at least 3 letters');
     LOST.busy = true; render(); try { LOST.res = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'findOrders', q: LOST.q})}) } catch (x) { toast(x.message) } LOST.busy = false; render(); return }
   const f = e.target.closest('[data-uform]'); if (!f) return; e.preventDefault();
