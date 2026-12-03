@@ -3151,7 +3151,7 @@ const UCOLS = {name: ['name', 'farmer', 'farmername', 'customer', 'customername'
 const NTH = {2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth'};
 [2, 3, 4, 5].forEach(n => { const w = NTH[n]; Object.assign(UCOLS, {['crop' + n]: ['crop' + n, 'fasal' + n, w + 'crop', 'crop' + n + 'name'], ['variety' + n]: ['variety' + n, 'seed' + n, w + 'cropvariety', w + 'variety'],
   ['sow' + n]: ['sowingdate' + n, 'sowdate' + n, 'sowing' + n, w + 'cropsowingdate', w + 'sowingdate'], ['acres' + n]: ['acres' + n, 'acre' + n, 'area' + n, 'land' + n, w + 'cropacres'] }) });
-const UHEAD = ['Name', 'Phone', 'Lens ID', 'Village', 'District', 'Pincode', 'Crop', 'Variety', 'Sowing date', 'Acres', 'Reason', 'Priority', 'Crop 2', 'Variety 2', 'Sowing date 2', 'Crop 3', 'Variety 3', 'Sowing date 3', 'Cows', 'Buffaloes', 'Goats', 'Milk per day', 'Last order', 'Last order date'];
+const UHEAD = ['Name', 'Phone', 'Lens ID', 'Village', 'District', 'Pincode', 'Crop', 'Variety', 'Sowing date', 'Acres', 'Reason', 'Priority', 'Crop 2', 'Variety 2', 'Sowing date 2', 'Crop 3', 'Variety 3', 'Sowing date 3', 'Cows', 'Buffaloes', 'Goats', 'Milk per day', 'Last order', 'Last order date', 'Problem description'];
 const phone10 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : '' };
 function parseCSV(text) {
   text = text.replace(/^\uFEFF/, ''); const first = text.split(/\r?\n/).slice(0, 5).join('\n');
@@ -3257,8 +3257,23 @@ function sampleList() {
     ['Insan Ali', ph('905605'), '', '', '', '', '', '', '', '', 'Duplicate row', '']];
   return readRows(t, 'Sample call list (built in)');
 }
-function templateCSV() { return [UHEAD.join(','), 'Ram Kumar,9876543210,,Malihabad,Lucknow,226102,Wheat,DBW 303,25-10-2026,2,New lead from IVR,High,Mustard,,20-10-2026,Potato,Kufri Bahar,01-11-2026,2,1,0,8,Shakti Sagar Mineral Mixture,10-11-2026', 'Sita Devi,9876501234,LN-20412,,,,,,,,Follow up on potato order,'].join('\n') }
+function templateCSV() { return [UHEAD.join(','), 'Ram Kumar,9876543210,,Malihabad,Lucknow,226102,Wheat,DBW 303,25-10-2026,2,New lead from IVR,High,Mustard,,20-10-2026,Potato,Kufri Bahar,01-11-2026,2,1,0,8,Shakti Sagar Mineral Mixture,10-11-2026,Aphids seen on mustard leaves', 'Sita Devi,9876501234,LN-20412,,,,,,,,Follow up on potato order,'].join('\n') }
 const UTYPE = {mine: ['ok', 'Already your farmer'], lens: ['blue', 'Found in Lens · POP fetched'], new: ['warm', 'New · not in Lens'], skip: ['mute', 'Skipped']};
+/* before anyone is assigned: is this farmer already on ANOTHER agronomist's desk (the same farmers the admin Farmers tab shows)? Those are skipped unless the user chooses to add them anyway. */
+async function overlapCheck(u) {
+  const B = window.__BOOT, R = u.rows.filter(r => r.type === 'lens' || r.type === 'new'); if (!R.length) return;
+  const keysOf = r => [phone10(r.phone), r.type === 'lens' ? phone10(r.rec.phone) : '', r.id, r.type === 'lens' ? r.rec.id : ''].filter(Boolean);
+  const body = {phones: R.flatMap(r => keysOf(r).filter(k => /^\d{10}$/.test(k))), ids: R.flatMap(r => keysOf(r).filter(k => !/^\d{10}$/.test(k)))};
+  if (B.adminView && B.owner) body.user = B.owner.id;
+  try {
+    const resp = await fetch('/api/overlap', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', body: JSON.stringify(body)});
+    const j = await resp.json().catch(() => ({})); if (!resp.ok) throw new Error(j.error || 'The check did not run.');
+    const by = {}; let n = 0;
+    R.forEach(r => { const hit = {}; keysOf(r).forEach(k => (j.found[k] || []).forEach(a => { hit[a.id] = a.name })); const names = Object.values(hit); if (!names.length) return;
+      r.ovOrig = r.type; r.ov = names; r.type = 'skip'; r.why = 'Already on ' + names.join(', ') + '’s desk'; n++; names.forEach(x => { by[x] = (by[x] || 0) + 1 }) });
+    u.ovN = n; u.ovBy = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([x, c]) => x + ' ' + c).join(' · ');
+  } catch (e) { u.ovErr = 'Could not check the other agronomists’ desks (' + ((e && e.message) || 'no connection') + '). The list is shown without that check.' }
+}
 function renderUpload() {
   const el = $('upl'); if (!UPL) { el.hidden = true; if ($('drawer').hidden) $('scrim').hidden = true; return }
   let body;
@@ -3275,6 +3290,8 @@ function renderUpload() {
     body = `<div class="uph"><h3>${esc(UPL.fileName)}</h3><button class="btn ghost sm" data-act="upclose">Close</button></div>
      <div class="upsum">${['mine', 'lens', 'new', 'skip'].map(t => `<div class="ups ${t}"><b class="num">${cnt(t)}</b><span>${UTYPE[t][1]}</span></div>`).join('')}</div>
      ${(() => { const xc = UPL.xcols || [], srcs = [...new Set(R.map(r => (r.src || '').trim()).filter(Boolean))]; return xc.length ? `<p class="note sky" style="margin:0">Extra columns found: ${xc.map(k => ({future: 'Future crop', problem: 'Problem description', wxd: 'Weather damage', src: 'Source', cattle: 'Cattle (cows, buffaloes, goats, milk)', lastord: 'Last orders'})[k]).join(', ')}. They show on each farmer's profile and call brief.${srcs.length ? ' Source: <b>' + esc(srcs.join(', ')) + '</b>.' : ''}</p>` : '' })()}
+     ${UPL.busy ? '<p class="note sky" style="margin:0">Checking whether these farmers are already on another agronomist’s desk…</p>' : ''}${UPL.busy ? '' : UPL.ovN ? `<p class="note warm" style="margin:0"><b>${UPL.ovN} farmer${UPL.ovN === 1 ? ' is' : 's are'} already on another agronomist’s desk</b> (${esc(UPL.ovBy)}). ${UPL.allowOv ? 'They will be added here as well.' : 'They are skipped so every farmer stays with one agronomist.'}
+       <label class="ck" style="margin:6px 0 0"><input type="checkbox" id="upovl"${UPL.allowOv ? ' checked' : ''}> Add them here anyway</label></p>` : UPL.ovErr ? `<p class="note hot" style="margin:0">${esc(UPL.ovErr)}</p>` : '<p class="note ok" style="margin:0">None of these farmers is on another agronomist’s desk.</p>'}
      <div class="tw2 uptab"><table><thead><tr><th>Row</th><th>Farmer</th><th>Crop · stage (POP)</th><th>Reason</th>${(UPL.xcols || []).some(k => k !== 'src') ? '<th>From the call</th>' : ''}<th>Result</th></tr></thead><tbody>
      ${R.map(r => { const p = r.preview; return `<tr class="${r.type === 'skip' ? 'skip' : ''}"><td class="num rm">${r.line}</td>
        <td><b>${esc(r.type === 'mine' ? r.f.short : r.type === 'lens' ? r.rec.name : r.name || '–')}</b><div class="rm num">${esc(r.phone ? maskPh(r.phone) : r.id || '')}${r.type === 'lens' ? ' · ' + esc(r.rec.id) : r.type === 'mine' && !r.f.sample ? ' · ' + esc(r.f.id) : ''}</div></td>
@@ -3284,7 +3301,7 @@ function renderUpload() {
        <td>${chip(UTYPE[r.type][0], r.type === 'skip' ? r.why : UTYPE[r.type][1])}</td></tr>` }).join('')}</tbody></table></div>
      <label class="ck" style="margin-top:4px"><input type="checkbox" id="uphigh"${UPL.high ? ' checked' : ''}> Call this list first (mark every farmer high priority)</label>
      ${window.__BOOT.adminView ? `<p class="note">As admin: these farmers are added to <b>${esc(window.__BOOT.owner.name)}</b>’s call queue.</p>` : ''}${UPL.err2 ? `<p class="note hot">${esc(UPL.err2)}</p>` : ''}
-     <div class="acts"><button class="btn" data-act="upadd"${ok.length && !UPL.saving ? '' : ' disabled'}>${UPL.saving ? 'Saving…' : `Add ${ok.length} farmer${ok.length === 1 ? '' : 's'} to ${window.__BOOT.adminView ? esc(window.__BOOT.owner.name.split(' ')[0]) + '’s' : ''} call queue`}</button><button class="btn ghost" data-act="upback">Choose another file</button></div>`;
+     <div class="acts"><button class="btn" data-act="upadd"${ok.length && !UPL.saving && !UPL.busy ? '' : ' disabled'}>${UPL.saving ? 'Saving…' : `Add ${ok.length} farmer${ok.length === 1 ? '' : 's'} to ${window.__BOOT.adminView ? esc(window.__BOOT.owner.name.split(' ')[0]) + '’s' : ''} call queue`}</button><button class="btn ghost" data-act="upback">Choose another file</button></div>`;
   }
   el.innerHTML = `<div class="upin">${body}</div>`; el.hidden = false; $('scrim').hidden = false;
 }
@@ -3503,6 +3520,8 @@ function backToQueue() {
 }
 /* Busy: the farmer was busy or did not pick up; the call is scheduled again today or 1-3 days later, at a chosen time */
 const BUSY_WHY = ['Busy, asked to call later', "Didn't pick up", 'Switched off / not reachable', 'Call cut / network issue'];
+/* quick remarks for a call that did not connect (tap to add to the remark box) */
+const BUSY_REM = ['Wrong number', 'Number not in use', 'Spoke to family member', 'Asked to call after 5 PM', 'Network problem', 'Farmer is in the field'];
 const BUSY_TIMES = [...CB_TIMES, '6:00 PM', '6:30 PM', '7:00 PM', '7:30 PM'];
 const tmin = t => { const m = t.match(/(\d+):(\d+) (AM|PM)/); return (+m[1] % 12 + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] };
 const busyDays = () => { const n = new Date(), now = n.getHours() * 60 + n.getMinutes(), today = BUSY_TIMES.some(t => tmin(t) >= now + 20);
@@ -3529,7 +3548,9 @@ function busyBody(o, f) {
   if (!o.bTime || !L.includes(o.bTime)) o.bTime = L.find(t => !taken.has(t)) || L[0];
   if (o.bNotify == null) o.bNotify = true;
   const when = (day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day));
-  return `<section class="osec"><h4>What happened</h4><div class="chips bwhy">${BUSY_WHY.map(w => `<button type="button" class="chipb" data-act="obwhy" data-k="${esc(w)}" aria-pressed="${o.bWhy === w}">${esc(w)}</button>`).join('')}</div></section>
+  return `<section class="osec"><h4>What happened</h4><div class="chips bwhy">${BUSY_WHY.map(w => `<button type="button" class="chipb" data-act="obwhy" data-k="${esc(w)}" aria-pressed="${o.bWhy === w}">${esc(w)}</button>`).join('')}</div>
+   <label class="field" style="margin-top:8px"><span>Remark <span class="muted" style="font-weight:400">optional</span></span><textarea id="o-brem" rows="2" maxlength="200" placeholder="e.g. Wife picked up, said call after 5 PM">${esc(o.bRem || '')}</textarea></label>
+   <div class="chips bwhy" style="margin-top:6px">${BUSY_REM.map(w => `<button type="button" class="chipb" data-act="obrem" data-k="${esc(w)}">${esc(w)}</button>`).join('')}</div></section>
    <section class="osec"><h4>Call again on</h4>
     <div class="bdays">${busyDays().map(d => `<button type="button" class="bt bd" data-act="obday" data-k="${d}" aria-pressed="${day === d}">${busyDayLbl(d)}<small>${wkd(d)} ${fmt(d)}</small></button>`).join('')}</div>
     ${!busyDays().includes(TODAY) ? '<p class="rm" style="margin:6px 0 0">No time left today.</p>' : ''}
@@ -3541,10 +3562,11 @@ function busyBody(o, f) {
 }
 function busySave() {
   const o = OUT, f = FM[o.fid], {day} = busySlots(o.bDay), why = o.bWhy || BUSY_WHY[0], nb = $('o-bnotify'); if (nb) o.bNotify = nb.checked;
+  const br = $('o-brem'); if (br) o.bRem = br.value; const rem = String(o.bRem || '').trim().replace(/\s+/g, ' ').slice(0, 200);
   if (o.bNotify) askNotifyPermission();
-  addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: why + ' · call again ' + (day === TODAY ? 'today' : fmt(day)) + ' ' + o.bTime, sec: callSecs(f.id)});
+  addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: why + ' · call again ' + (day === TODAY ? 'today' : fmt(day)) + ' ' + o.bTime + (rem ? ' · Remark: ' + rem : ''), sec: callSecs(f.id)});
   if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'});
-  S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: day, time: o.bTime, why: why + ': ' + (o.fu ? o.fu.why : o.purpose || 'call again'), reason: why, by: 'Agronomist'}, o.bNotify ? {notify: true} : {}));
+  S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: day, time: o.bTime, why: why + ': ' + (o.fu ? o.fu.why : o.purpose || 'call again') + (rem ? ' · Remark: ' + rem : ''), reason: why, by: 'Agronomist'}, o.bNotify ? {notify: true} : {}, rem ? {remark: rem} : {}));
   save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); const lsb = S.log[S.log.length - 1]; toast(`${f.short}: ${why.toLowerCase()} · call again ${day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day)} at ${o.bTime}${o.bNotify ? ' · reminder on' : ''}${lsb && lsb.sec ? ' · call time ' + talk(lsb.sec) : ''}`);
 }
 function niSave() {
@@ -3708,12 +3730,14 @@ document.addEventListener('click', ev => {
   if (a === 'onoans') return noAnswer();
   if (a === 'obusy') { readOutcomeForm(); OUT.busy = true; OUT.bWhy = OUT.bWhy || BUSY_WHY[0]; return renderOutcome() }
   if (a === 'obusyback') { OUT.busy = false; return renderOutcome() }
-  if (a === 'obwhy') { OUT.bWhy = t.dataset.k; return renderOutcome() }
-  if (a === 'obtime') { const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.bTime = t.dataset.k; return renderOutcome() }
-  if (a === 'obday') { const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.bDay = t.dataset.k; OUT.bTime = ''; return renderOutcome() }
+  const keepRem = () => { const br = $('o-brem'); if (br) OUT.bRem = br.value };
+  if (a === 'obwhy') { keepRem(); OUT.bWhy = t.dataset.k; return renderOutcome() }
+  if (a === 'obrem') { keepRem(); const cur = String(OUT.bRem || '').trim(), k = t.dataset.k; if (!cur.toLowerCase().includes(k.toLowerCase())) OUT.bRem = (cur ? cur.replace(/[;.]$/, '') + '; ' : '') + k; return renderOutcome() }
+  if (a === 'obtime') { keepRem(); const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.bTime = t.dataset.k; return renderOutcome() }
+  if (a === 'obday') { keepRem(); const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.bDay = t.dataset.k; OUT.bTime = ''; return renderOutcome() }
   if (a === 'obsave') return busySave();
   if (a === 'omode') { readOutcomeForm(); const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; OUT.mode = t.dataset.k; OUT.err = ''; return renderOutcome() }
-  if (a === 'onck') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.nck = t.dataset.k; return renderOutcome() }
+  if (a === 'onck') { keepRem(); const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; const nb = $('o-bnotify'); if (nb) OUT.bNotify = nb.checked; OUT.nck = t.dataset.k; return renderOutcome() }
   if (a === 'oniwhy') { const nn = $('o-ninote'); if (nn) OUT.niNote = nn.value; OUT.niWhy = t.dataset.k; return renderOutcome() }
   if (a === 'onisave') return niSave();
   if (a === 'lastordcart') { const f = FM[t.dataset.id || CUR], o = listOrders(f.id)[+t.dataset.i || 0]; if (!o) return; const bk = S.basket[f.id] = S.basket[f.id] || {}; let n = 0;
@@ -3814,8 +3838,10 @@ document.addEventListener('click', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.dataset && t.dataset.act === 'oline' && OUT) { readOutcomeForm(); OUT.lines[+t.dataset.i].on = t.checked; return renderOutcome() }
+  if (t.id === 'upovl' && UPL) { UPL.allowOv = t.checked; UPL.rows.forEach(r => { if (r.ovOrig) r.type = UPL.allowOv ? r.ovOrig : 'skip' }); return renderUpload() }
   if (t.id === 'upfile' && t.files && t.files[0]) { const file = t.files[0]; UPL = {step: 'pick', busy: true}; renderUpload();
-    readFile(file).then(r => { UPL = r.err ? {step: 'pick', err: r.err} : Object.assign({step: 'preview'}, r); if (!r.err && !r.rows.length) UPL = {step: 'pick', err: 'No farmer rows found under the column names.'}; renderUpload() })
+    readFile(file).then(async r => { const u = UPL = r.err ? {step: 'pick', err: r.err} : Object.assign({step: 'preview'}, r); if (!r.err && !r.rows.length) UPL = {step: 'pick', err: 'No farmer rows found under the column names.'};
+      if (UPL === u && u.step === 'preview') { u.busy = true; renderUpload(); await overlapCheck(u); u.busy = false } if (UPL) renderUpload() })
       .catch(e => { UPL = {step: 'pick', err: (e && e.message) || 'Could not read this file.'}; renderUpload() }); return }
   if (t.dataset && t.dataset.act === 'seen') { const s = S.seen[t.dataset.id] = S.seen[t.dataset.id] || {}; s[t.dataset.issue] = t.checked; save();
     if (!$('drawer').hidden) drawer(true); else rerender(); return }
