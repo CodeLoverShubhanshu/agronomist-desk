@@ -1611,7 +1611,7 @@ function renderReminders() {
   let el = $('rem'); if (!el) { el = document.createElement('div'); el.id = 'rem'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-live', 'assertive'); document.body.appendChild(el) }
   el.hidden = !REM.length; if (!REM.length) { el.innerHTML = ''; return }
   el.innerHTML = `<div class="remh"><span class="remb" aria-hidden="true"></span><b>Callback reminder${REM.length > 1 ? 's · ' + REM.length : ''}</b></div>
-   ${REM.slice(0, 4).map(x => { const f = FM[x.f]; return `<div class="remr"><div><b>${esc(f.short)}</b> <span class="num">${esc(maskPh(f.phone))}</span><div class="rm">${esc(x.due === TODAY ? x.time : fmt(x.due) + ', ' + x.time)} · ${esc(x.why || 'Call back')}</div></div>
+   ${REM.slice(0, 4).map(x => { const f = FM[x.f]; return `<div class="remr"><div><b>${esc(f.short)}</b> <span class="num">${esc(fullPh(f.phone))}</span>${phCopy(f.phone)}<div class="rm">${esc(x.due === TODAY ? x.time : fmt(x.due) + ', ' + x.time)} · ${esc(x.why || 'Call back')}</div></div>
      <div class="acts"><button class="btn sm" type="button" data-act="remcall" data-k="${esc(x.id)}">Call now</button><button class="btn ghost sm" type="button" data-act="remsnooze" data-k="${esc(x.id)}">In 10 min</button><button class="btn ghost sm" type="button" data-act="remoff" data-k="${esc(x.id)}">Dismiss</button></div></div>` }).join('')}`;
 }
 setInterval(checkReminders, 30000); setTimeout(checkReminders, 1500);
@@ -1700,7 +1700,7 @@ function goBack() { const r = RET || {view: 'farmers', y: 0}; RET = null; VIEW =
 function openCall(id) {
   if (CALLING && CALLING !== id && FM[CALLING]) { toast('Complete the call with ' + FM[CALLING].short + ' first'); id = CALLING }
   const f = FM[id]; if (!f) return; const fresh = CALLING !== id; QSEL = id; CALLING = id; QK = null; if (fresh) startCallTimer(id);
-  if (fresh) { try { navigator.clipboard.writeText(f.phone).catch(() => {}) } catch (e) {} toast('On call with ' + f.short + ' · ' + maskPh(f.phone) + ' (number copied)') }
+  if (fresh) { copyQuiet(String(f.phone || '').replace(/\D/g, '').slice(-10)); toast('On call with ' + f.short + ' · ' + fullPh(f.phone) + ' (number copied)') }
   if (VIEW !== 'today' && VIEW !== 'farmer') RET = null;
   go('farmer', id, 'crop');
 }
@@ -1761,6 +1761,9 @@ function qShow(h, L, qrow) {
 const CALLED = ['Product recommended', 'Ordered', 'Follow-up needed', 'Not interested'];
 function adminV() { return !!(window.__BOOT && window.__BOOT.adminView) }
 /* full number only on the farmer profile; the admin sees it masked but can still copy it */
+const phCopy = p => (!adminV() && p) ? ` <button type="button" class="lk small phcp" data-copy="${esc(String(p).replace(/\D/g, '').slice(-10))}" title="Copy number">Copy</button>` : '';
+function copyQuiet(t) { try { navigator.clipboard.writeText(t).catch(() => legacyCopy(t)) } catch (e) { legacyCopy(t) } }
+function legacyCopy(t) { try { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove() } catch (e) {} }
 function fullPh(p) { return adminV() ? maskPh(p) : String(p || '') }
 function maskPh(p) { const d = String(p || '').replace(/\D/g, ''); return d.length > 4 ? 'X'.repeat(d.length - 4) + d.slice(-4) : String(p || '') }
 /* the sample call day: before the shift starts (night, early morning) show the whole sample day so the demo is never empty */
@@ -1957,7 +1960,7 @@ function vToday() {
   const PRL = {high: 'High priority', med: 'Medium priority', low: 'Low priority'};
   const stCls = r => r.pend ? 'pending' : r.st === 'done' ? 'done' : r.st === 'callback' ? (r.late ? 'overdue' : 'callback') : 'upl';
   const qrow = r => { const f = r.f, x = r.fu, isOpen = x && OPEN_FORM && OPEN_FORM.id === x.id;
-    return `<tr class="qrow${f.id === QSEL ? ' qsel' : ''}" data-act="qsel" data-id="${f.id}" tabindex="0" aria-selected="${f.id === QSEL}"><td><div class="qf"><span class="pri ${r.pri}" title="${PRL[r.pri]}" aria-label="${PRL[r.pri]}"></span><div class="qfn"><span class="qn">${esc(f.short)}</span><div class="rm num">${maskPh(f.phone)}</div></div></div></td>
+    return `<tr class="qrow${f.id === QSEL ? ' qsel' : ''}" data-act="qsel" data-id="${f.id}" tabindex="0" aria-selected="${f.id === QSEL}"><td><div class="qf"><span class="pri ${r.pri}" title="${PRL[r.pri]}" aria-label="${PRL[r.pri]}"></span><div class="qfn"><span class="qn">${esc(f.short)}</span><div class="rm num">${esc(fullPh(f.phone))}${phCopy(f.phone)}</div></div></div></td>
      <td>${r.priShow ? `<span class="chip prx ${r.pri}" title="Priority in the uploaded list">${esc(r.priShow)}</span>` : '<span class="rm">–</span>'}</td>
      <td>${esc(f.village)}<div class="rm">${esc(f.district)}</div></td>
      <td>${esc(f.cropName)}<div class="rm">${esc(f.b ? f.stageEn : f.pop.nocrop ? 'No POP' : 'Stage unknown')}</div></td>
@@ -1969,7 +1972,7 @@ function vToday() {
   let briefHtml = '<p class="empty">Nobody left to call today.</p>';
   if (sel) { const f = sel.f, b = brief4(sel);
     const calling = CALLING === f.id && sel.st !== 'done';
-    briefHtml = `<div class="cbh"><div><span class="lbl2 g">Call brief</span><h2 class="cbn">${esc(f.short)}</h2><span class="rm num">${esc(maskPh(f.phone))} · ${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</span></div><span class="qs ${stCls(sel)}">${esc(sel.status)}</span></div>
+    briefHtml = `<div class="cbh"><div><span class="lbl2 g">Call brief</span><h2 class="cbn">${esc(f.short)}</h2><span class="rm num">${esc(fullPh(f.phone))}${phCopy(f.phone)} · ${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</span></div><span class="qs ${stCls(sel)}">${esc(sel.status)}</span></div>
      <div class="cbs"><div class="cbsl"><b>${esc(f.cropName)}${f.b ? ' · ' + esc(f.stageEn) : ''}</b><span class="rm num">${esc(b.dayLabel)}</span></div>${b.band.length ? `<div class="cbband">${b.band.map(k => `<i class="${k}"></i>`).join('')}</div>` : ''}</div>
      <div class="cbbox"><span class="lbl2">Why you are calling</span><span>${esc(sel.purpose)}</span><span class="rm">Last time: ${esc(b.lastNote)}</span></div>
      ${notesBox(sel.f.id, true)}
@@ -3457,7 +3460,7 @@ function renderOutcome() {
      <label class="field wide"><span>What was discussed</span><textarea id="o-note" placeholder="What the farmer said">${esc(o.note)}</textarea></label></div>` : '';
   if (o.busy) { el.innerHTML = busyPanel(o, f); el.hidden = false; $('scrim').hidden = false; return }
   const modes = `<div class="omodes" role="tablist" aria-label="Was the farmer reached">${[['nc', 'Not connected', 'Busy, no answer, or not interested'], ['c', 'Connected', 'Order, callback or undecided']].map(([k, l, d]) => `<button type="button" role="tab" class="omode ${k}" data-act="omode" data-k="${k}" aria-selected="${o.mode === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`;
-  const head = `<div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(maskPh(f.phone))}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>`;
+  const head = `<div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(fullPh(f.phone))}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>`;
   if (o.mode !== 'c') {
     const NCK = [['busy', 'Not reachable / busy', 'Goes to Callbacks · call again at the time you pick'], ['ni', 'Not interested', 'Closed · will not come back into the call queue']];
     el.innerHTML = `<div class="upin">${head}${modes}
@@ -3541,7 +3544,7 @@ function busyPanel(o, f) {
   if (!o.bTime || !L.includes(o.bTime)) o.bTime = L.find(t => !taken.has(t)) || L[0];
   if (o.bNotify == null) o.bNotify = true;
   const when = (day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day));
-  return `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(maskPh(f.phone))}</span><h3>Busy · call again later</h3></div><button class="btn ghost sm" data-act="obusyback">Back</button></div>${busyBody(o, f)}</div>`;
+  return `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(fullPh(f.phone))}</span><h3>Busy · call again later</h3></div><button class="btn ghost sm" data-act="obusyback">Back</button></div>${busyBody(o, f)}</div>`;
 }
 function busyBody(o, f) {
   const {day, L} = busySlots(o.bDay), taken = new Map(); o.bDay = day; allFup().filter(x => x.due === day && x.time && x.f !== f.id).forEach(x => taken.set(x.time, (taken.get(x.time) || 0) + 1));
