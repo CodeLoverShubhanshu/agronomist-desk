@@ -3224,6 +3224,7 @@ function readRows(table, fileName) {
     if (ph && !/^[6-9]/.test(ph)) { out.push(Object.assign(r, {type: 'skip', why: 'Phone number looks wrong'})); return }
     const key = ph || r.id; if (seenPh.has(key)) { out.push(Object.assign(r, {type: 'skip', why: 'Same farmer appears twice in the file'})); return } seenPh.add(key);
     const m = lensLookup(r); Object.assign(r, m);
+    if (m.type === 'new' && !ph) { out.push(Object.assign(r, {type: 'skip', why: 'No phone number in the file (Lens ID not found)'})); return }
     if (m.type === 'new' && !r.name) r.name = 'Farmer ' + ph.slice(-4);
     r.preview = previewFarmer(r); out.push(r);
   });
