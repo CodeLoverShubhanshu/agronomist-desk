@@ -1713,8 +1713,13 @@ function rail() {
 function topbar() {
   $('today').textContent = dt(TODAY).toLocaleDateString('en-IN', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'}) + (ME.hub ? ' · ' + ME.hub : '');
 }
+let RENDER_ERRS = 0;
+function reportRenderError(e) { try { if (RENDER_ERRS++ > 5) return; fetch('/api/clienterror', {method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin', keepalive: true, body: JSON.stringify({msg: e && e.message, stack: e && e.stack, view: VIEW, farmer: CUR, crop: (FM[CUR] || {}).crop, form: JSON.stringify(typeof PD !== 'undefined' ? PD : null)})}).catch(() => {}) } catch (x) {} }
 function render() {
-  try { renderPage() } catch (e) {
+  try { renderPage() } catch (e0) {
+    /* a half-filled crop form can be what breaks the page: drop that draft and draw once more before giving up */
+    reportRenderError(e0); let e = e0;
+    try { if (typeof PD !== 'undefined' && PD) { PD = null; OPEN_FORM = null; CROPDD = false; renderPage(); return } } catch (e2) { e = e2 }
     console.error(e);
     $('view').innerHTML = `<section class="card"><h2>This page could not be drawn</h2><p class="sub">Your work is safe in the database. Reload the page; if this keeps happening, tell your admin (they can see your desk and restore a daily backup).</p>
       <div class="acts"><button class="btn" type="button" id="resetSaved">Reload</button></div><p class="rm" style="margin-top:8px">${esc(e && e.message || '')}</p></section>`;
