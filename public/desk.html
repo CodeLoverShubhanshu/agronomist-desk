@@ -3041,7 +3041,7 @@ function myStats(per) {
   const O = myOrders(), P = O.filter(o => inPer(o.date, per)), sum = L => L.reduce((t, o) => t + o.amt, 0);
   const net = P.filter(o => !DEAD.includes(o.status)), can = P.filter(o => DEAD.includes(o.status)), td = O.filter(o => o.date === TODAY), tdNet = td.filter(o => !DEAD.includes(o.status));
   const act = (OPS.MYACT || []).filter(a => inPer(addDays(TODAY, -a.dAgo), per));
-  const pops = act.filter(a => a.kind === 'pop').length + Object.values(S.prof).filter(p => p.on && inPer(p.on, per)).length;
+  const pops = act.filter(a => a.kind === 'pop').length + popFills().filter(p => p.on && inPer(p.on, per)).length;
   const calls = act.filter(a => a.kind === 'call').length + S.log.filter(l => l.ch === 'Call' && inPer(l.d, per)).length;
   const callsToday = (OPS.MYACT || []).filter(a => a.kind === 'call' && a.dAgo === 0).length + S.log.filter(l => l.ch === 'Call' && l.d === TODAY).length;
   const disp = P.filter(o => o.dispute), due = P.filter(o => !DEAD.includes(o.status) && o.pay !== 'Paid');
@@ -3906,6 +3906,15 @@ document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 
 /* the farmer's latest call list (not removed): its name, upload time and the priority given there */
 function listInfo(fid) { for (let i = S.uploads.length - 1; i >= 0; i--) { const u = S.uploads[i]; if (!u || u.removed || !u.rows) continue; const x = u.rows.find(r => r.fid === fid);
   if (x) return {name: u.name, at: u.at, source: u.source || '', pri: x.priTxt || (upHasPri(u) ? {high: 'High', med: 'Medium', low: 'Low'}[x.pri || 'med'] : '')} } return null }
+/* every crop the agronomist filled on this desk: the main crop on the profile, crop 2, 3 … added later (not the ones that came on a call list),
+   and the crop given when the farmer was added by hand. Used for "POP created" on the desk and "POPs filled" on the admin desk. */
+function popFills() {
+  const nm = id => FM[id] ? FM[id].short : '', out = [];
+  Object.entries(S.prof).forEach(([id, p]) => { if (isObj(p) && p.crop) out.push({f: id, name: nm(id), on: p.on || '', crop: p.crop, variety: p.variety || '', sow: p.sow || '', n: 1}) });
+  Object.entries(S.crops).forEach(([id, L]) => (Array.isArray(L) ? L : []).forEach((c, i) => { if (isObj(c) && c.crop && !c.src) out.push({f: id, name: nm(id), on: c.on || '', crop: c.crop, variety: c.variety || '', sow: c.sow || '', n: i + 2}) }));
+  (Array.isArray(S.addedF) ? S.addedF : []).forEach(r => { if (isObj(r) && r.crop && !S.prof[r.id]) out.push({f: r.id, name: nm(r.id), on: r.addedAt ? locDay(r.addedAt) : '', crop: r.crop, variety: r.variety || '', sow: r.sow || '', n: 1}) });
+  return out;
+}
 function deskReport() {
   const nm = id => FM[id] ? FM[id].short : '', ph = id => FM[id] ? FM[id].phone : '';
   const Q = callQueue(), fu = allFup();
@@ -3922,7 +3931,7 @@ function deskReport() {
     uploads: S.uploads.filter(u => !u.seeded && !u.info).map(u => ({id: u.id, name: u.name, at: u.at, rows: u.rows.length, counts: u.counts || {}, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist', source: u.source || '', fids: u.rows.map(x => x.fid)})),
     followups: fu.map(x => ({f: x.f, name: nm(x.f), phone: ph(x.f), due: x.due, time: x.time || '', why: x.why || ''})),
     undecided: S.undecided.filter(u => !u.closed).map(u => ({f: u.f, name: nm(u.f), at: u.at, back: u.back, ni: !!u.ni, note: u.note || ''})),
-    pops: Object.entries(S.prof).map(([id, p]) => ({f: id, name: nm(id), on: p.on || '', crop: p.crop, variety: p.variety || '', sow: p.sow || ''})),
+    pops: popFills(),
     queue: {total: Q.length, pending: Q.filter(r => r.st !== 'done').length, done: Q.filter(r => r.st === 'done').length, high: Q.filter(r => r.st !== 'done' && r.pri === 'high').length,
       needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length,
       todayPending: Q.filter(r => r.st === 'list' && r.upDay === TODAY).length,
