@@ -85,6 +85,13 @@ window.AutoFlow = (function () {
     if (d.asof) {
       h += '<div class="afq" style="align-items:flex-end"><label class="sub" style="display:flex;flex-direction:column;gap:4px">Score as of (k counts from this day)<input type="date" id="afasof" value="' + esc(S.asof || d.asof) + '" style="min-width:0"></label><button class="afb" id="afgen" type="button">Generate priority</button>'
         + '<span class="sub">Scored ' + fmt(d.scored) + ' farmers as of ' + esc(d.asof.split('-').reverse().join('-')) + '. Set tomorrow\'s date to prepare tomorrow\'s list.</span></div>';
+      if (d.compare) { var C = d.compare, W = C.why, T = ['Call first', 'Call next', 'Capacity only', 'Skip'];
+        var R = [[W.callback, 'locked on a callback (not scored)'], [W.senior, 'with the senior agronomist / BSO (not scored)'], [W.out, 'out of the flow (not scored)'], [W.noPop, 'crop missing or not in POP (counted apart here, Skip on the sheet)'],
+          [W.newer, 'moved tier: the desk has a newer call or order than the sheet (z = 0 for 3 / 7 days)'], [W.filled, 'moved tier: crop, sowing date or land filled on the desk'], [W.district, 'not in ' + esc(S.dist || 'this district')], [W.dup, 'listed twice in the sheet (same phone)']].filter(function (x) { return x[0] });
+        h += '<div class="aftb" style="margin-top:10px"><table><thead><tr><th></th>' + T.map(function (t) { return '<th>' + t + '</th>' }).join('') + '</tr></thead><tbody>'
+          + '<tr><td>Your sheet alone (' + fmt(C.rows) + ' rows, like the priority page)</td>' + T.map(function (t) { return '<td>' + fmt(C.sheet[t]) + '</td>' }).join('') + '</tr>'
+          + '<tr><td><b>Here, with the desks</b></td>' + T.map(function (t) { return '<td><b>' + fmt(C.here[t]) + '</b></td>' }).join('') + '</tr></tbody></table></div>'
+          + '<p class="sub" style="margin:8px 0 0">Why they differ: ' + (R.length ? R.map(function (x) { return '<b>' + fmt(x[0]) + '</b> ' + x[1] }).join(' · ') : 'no difference') + (C.extra ? ' · <b>' + fmt(C.extra) + '</b> farmers on the desks but not in the sheet are scored here too' : '') + '.</p>' }
       if (d.checks && d.checks.length) h += '<details style="margin-top:10px"><summary class="sub" style="cursor:pointer"><b>Rows to check</b> · ' + fmt(d.issues) + ' farmers have a data issue. They are still scored.</summary><div class="afch">' + d.checks.map(function (c) { return '<span class="afy mute" style="font-weight:500">' + esc(c.t) + ' · ' + fmt(c.n) + '</span>' }).join('') + '</div></details>';
       if (d.missing && d.missing.length) h += '<details style="margin-top:6px"><summary class="sub" style="cursor:pointer"><b>Crops missing from POP data</b> · these farmers get no k value and score 0</summary><div class="afch">' + d.missing.map(function (c) { return '<span class="afy warm" style="font-weight:500">' + esc(c.t) + ' · ' + fmt(c.n) + '</span>' }).join('') + '</div></details>';
     }
@@ -191,12 +198,16 @@ window.AutoFlow = (function () {
     var best = 0, bn = -1; for (var i = 0; i < Math.min(12, A.length); i++) { var n = A[i].filter(function (c) { return typeof c === 'string' && c && isNaN(+c) }).length; if (n > bn) { bn = n; best = i } }
     return {name: name, header: (A[best] || []).map(function (c) { return String(c) }), data: A.slice(best + 1)};
   }
-  var COLS = {id: [/^farmers?[\s_.]*(id|code)$/, /^(farmer|id|code)$/], name: [/^(farmer[\s_]*)?name$/, /name/], phone: [/phone|mobile|contact/], village: [/village/], district: [/district/], crop: [/^crop([\s_]*name)?$/, /^crop(?!.*type)(?!.*no)/],
-    variety: [/variety/], dos: [/^dos$/, /^date[\s_]*of[\s_]*sowing$|^sowing[\s_]*date$/, /^crop[\s_]*dos$/], land: [/land|acre/], source: [/^source|tag/],
-    croptype: [/^crop[\s_]*type$/], lastcalled: [/^last[\s_]*called/, /last[\s_]*call[\s_]*date/], lastorder: [/^last[\s_]*order/], orders: [/no\.? of orders|orders[\s_]*in[\s_]*(the[\s_]*)?window|^orders$/]};
+  /* column names, as the "Farmer call priority" page reads them (header lowercased, only letters and digits kept), so the same sheet gives the same scores */
+  var COLS = {id: ['farmersid', 'farmerid', 'id', 'farmercode', 'farmerscode'], name: ['farmername', 'name', 'farmersname'], phone: ['phoneno', 'phone', 'phonenumber', 'mobile', 'mobileno', 'contact', 'contactno'],
+    village: ['village', 'villagename', 'gaon'], district: ['district', 'districtname'], crop: ['crop', 'cropname'], variety: ['variety', 'cropvariety', 'seedvariety'],
+    dos: ['dos', 'cropdos', 'dateofsowing', 'sowingdate', 'cropsowingdate'], land: ['landsize', 'landsizeacre', 'landsizeacres', 'landsizeinacres', 'landacres', 'land', 'acres', 'acre'],
+    source: ['source', 'sourcetype', 'onboardingtag', 'onboardingsource', 'ordersource', 'tag'], croptype: ['croptype'], lastcalled: ['lastcalled', 'lastcalldate', 'lastcalledon'],
+    lastorder: ['lastordercalldate', 'lastordercall', 'lastorderdate', 'lastorder', 'lastorderon', 'lastordereddate'], orders: ['noofordersinthewindow', 'noofordersinwindow', 'ordersinwindow', 'ordersinthewindow', 'totalorders', 'nooforders', 'orders']};
+  var normH = function (h) { return String(h).toLowerCase().replace(/[^a-z0-9]/g, '') };
   function mapRows(t) {
-    var Hd = t.header.map(function (h) { return String(h).trim().toLowerCase() }), ix = {};
-    Object.keys(COLS).forEach(function (k) { ix[k] = -1; COLS[k].some(function (re) { var i = Hd.findIndex(function (h) { return re.test(h) }); if (i >= 0) { ix[k] = i; return true } return false }) });
+    var Hd = t.header.map(normH), ix = {};
+    Object.keys(COLS).forEach(function (k) { ix[k] = -1; COLS[k].some(function (n) { var i = Hd.indexOf(n); if (i >= 0) { ix[k] = i; return true } return false }) });
     return {ix: ix, rows: t.data.map(function (r) { var o = {}; Object.keys(ix).forEach(function (k) { o[k] = ix[k] >= 0 && r[ix[k]] != null ? r[ix[k]] : '' }); return o }).filter(function (o) { return String(o.id) !== '' || String(o.phone) !== '' })};
   }
   async function upload(kind, file) {
