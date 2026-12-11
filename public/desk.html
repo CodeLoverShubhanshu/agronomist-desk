@@ -3553,7 +3553,7 @@ function backToQueue() {
 const BUSY_WHY = ["Didn't pick up", 'Not connected', 'Busy, asked to call later', 'Call cut / network issue'];
 const BUSY_OLD = [...BUSY_WHY, 'Switched off / not reachable'];   /* older calls were saved with this reason too */
 /* quick remarks for a call that did not connect (tap to add to the remark box) */
-const BUSY_REM = ['Wrong number', 'Number not in use', 'Spoke to family member', 'Asked to call after 5 PM', 'Network problem', 'Farmer is in the field'];
+const BUSY_REM = ['Spoke to family member', 'Asked to call after 5 PM', 'Network problem', 'Farmer is in the field'];
 const BUSY_TIMES = [...CB_TIMES, '6:00 PM', '6:30 PM', '7:00 PM', '7:30 PM'];
 const tmin = t => { const m = t.match(/(\d+):(\d+) (AM|PM)/); return (+m[1] % 12 + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] };
 /* busy / no answer: no same-day rescheduling, the next call is from tomorrow */
