@@ -1,25 +1,24 @@
 /* AI Agri Automations (super admin): the call flow as boxes. Click a box to see the farmers behind it.
-   Active farmers and Bolna AI leads take an upload. Counts follow the district and the day picked at the top, and refresh every minute. */
+   Active farmers and New onboard farmers take an upload. Counts follow the district and the day picked at the top, and refresh every minute. */
 window.AutoFlow = (function () {
   'use strict';
   var root = null, S = {node: 'active', f: '', q: '', offset: 0, dist: 'Barabanki', per: 'today'}, flow = null, data = null, busy = false, msg = '', timer = null, qTimer = null, loadSeq = 0, flowSeq = 0;
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c] }) };
   var fmt = function (n) { return (+n || 0).toLocaleString('en-IN') };
   var G = '#2B5E45', DEEP = '#1F4A35', MINT = '#E4F1E9', LINE = '#DFE6E2', MUTED = '#61706A';
-  var W = 160, H = 96;
+  var W = 180, H = 96;
+  var MY = 190, SY = 430;   /* main row, side row */
   var BOX = [
-    {id: 'master', x: 20, y: 50, n: '1', t: 'Farmer data', s: 'desks + lists', c: 'master', u: 'farmers'},
-    {id: 'active', x: 198, y: 50, n: '2', t: 'Active farmers', s: 'upload the list', c: 'active', u: 'farmers'},
-    {id: 'priority', x: 376, y: 50, n: '3', t: 'Priority engine', s: 'Call first + next', c: 'priority', u: 'to call'},
-    {id: 'bolnaleads', x: 554, y: 50, n: '4', t: 'Bolna AI leads', s: 'upload leads', c: 'bolnaleads', u: 'activated'},
-    {id: 'today', x: 732, y: 50, n: '5', t: 'Call lists', s: '@per', c: 'today', u: 'farmers'},
-    {id: 'desks', x: 910, y: 50, n: '6', t: 'Agronomist desks', s: 'A1 … AN', c: 'desks', u: 'agronomists'},
-    {id: 'outcomes', x: 1088, y: 50, n: '7', t: 'Call outcome', s: '@per', c: 'outcomes', u: 'calls'},
-    {id: 'bolna', x: 376, y: 290, n: '', t: 'Bolna AI · no POP', s: 'crop not in POP', c: 'bolna', u: 'farmers', side: 1},
-    {id: 'whatsapp', x: 554, y: 290, n: '', t: 'WhatsApp', s: 'capacity only · daily', c: 'whatsapp', u: 'farmers', side: 1},
-    {id: 'out', x: 732, y: 290, n: '', t: 'Out of flow', s: 'not interested, closed', c: 'out', u: 'farmers', side: 1},
-    {id: 'callbacks', x: 910, y: 290, n: '', t: 'Callback queue', s: 'locked to the owner', c: 'callbacks', u: 'open', side: 1},
-    {id: 'senior', x: 1088, y: 290, n: '', t: 'Senior → BSO', s: 'price · trust · demo', c: 'senior', u: 'referred', side: 1}
+    {id: 'active', x: 40, y: MY, n: '1', t: 'Active farmers', s: 'upload the list', c: 'active', u: 'farmers'},
+    {id: 'priority', x: 300, y: MY, n: '2', t: 'Priority engine', s: '70% · no locked callbacks', c: 'priority', u: 'to call'},
+    {id: 'onboard', x: 545, y: 20, w: 210, n: '', t: 'New onboard farmers', s: '30% · POP half filled', c: 'onboard', u: 'farmers', top: 1},
+    {id: 'today', x: 560, y: MY, n: '3', t: 'Call lists', s: '@per', c: 'today', u: 'farmers'},
+    {id: 'desks', x: 820, y: MY, n: '4', t: 'Agronomist desks', s: 'A1 … AN', c: 'desks', u: 'agronomists'},
+    {id: 'outcomes', x: 1080, y: MY, n: '5', t: 'Call outcome', s: '@per', c: 'outcomes', u: 'calls'},
+    {id: 'whatsapp', x: 300, y: SY, n: '', t: 'WhatsApp', s: 'capacity only · daily', c: 'whatsapp', u: 'farmers', side: 1},
+    {id: 'out', x: 560, y: SY, n: '', t: 'Out of flow', s: 'not interested, closed', c: 'out', u: 'farmers', side: 1},
+    {id: 'callbacks', x: 820, y: SY, n: '', t: 'Callback queue', s: 'locked to the owner', c: 'callbacks', u: 'open', side: 1},
+    {id: 'senior', x: 1080, y: SY, n: '', t: 'Senior → BSO', s: 'price · trust · demo', c: 'senior', u: 'referred', side: 1}
   ];
   function css() {
     if (document.getElementById('afCss')) return;
@@ -45,23 +44,23 @@ window.AutoFlow = (function () {
     return '<path class="afe ' + (cls || '') + '" d="' + d + '" marker-end="url(#afa' + (cls === 'dash ret' ? 'r' : '') + ')"/>' + (label ? '<text class="afl" x="' + lx + '" y="' + ly + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(label) + '</text>' : '');
   }
   function svg() {
-    var MAIN = BOX.filter(function (b) { return !b.side }), SIDE = BOX.filter(function (b) { return b.side });
-    var cx = function (b) { return b.x + W / 2 };
-    var h = '<svg class="afsvg" viewBox="0 0 1260 460" role="img" aria-label="Call flow: farmer data, active farmers, priority engine, Bolna AI leads, call lists, agronomist desks, call outcome, and the side lanes"><defs>'
+    var MAIN = BOX.filter(function (b) { return !b.side && !b.top }), B = {}; BOX.forEach(function (b) { B[b.id] = b });
+    var cx = function (b) { return b.x + (b.w || W) / 2 }, my = MY + H / 2, mb = MY + H, st = SY;
+    var h = '<svg class="afsvg" viewBox="0 0 1300 600" role="img" aria-label="Call flow: active farmers, priority engine (70%) and new onboard farmers (30%) into the call lists, agronomist desks, call outcome, and the side lanes"><defs>'
       + '<marker id="afa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + G + '"/></marker>'
       + '<marker id="afar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A7B8AE"/></marker></defs>';
-    for (var i = 0; i < MAIN.length - 1; i++) h += edge('M' + (MAIN[i].x + W) + ',98 L' + (MAIN[i + 1].x - 2) + ',98', 'dash');
-    var pr = MAIN[2], ou = MAIN[6];
-    h += edge('M' + cx(pr) + ',146 V288', 'dash', 'crop not in POP', cx(pr) - 8, 236, 'end');
-    h += edge('M' + (cx(pr) + 30) + ',146 V218 H' + cx(SIDE[1]) + ' V288', 'dash', 'capacity only', cx(SIDE[1]) + 8, 210);
-    h += edge('M' + cx(ou) + ',146 V218 H' + cx(SIDE[2]) + ' V288', 'dash', 'not interested · not reachable', cx(SIDE[2]) + 8, 210);
-    h += edge('M' + cx(SIDE[3]) + ',218 V288', 'dash', 'callback', cx(SIDE[3]) + 8, 262);
-    h += edge('M' + cx(ou) + ',218 V288', 'dash', 'price / trust', cx(ou) + 8, 262);
-    h += edge('M' + (cx(SIDE[3]) + 20) + ',288 V148', 'dash', 'due date · same agronomist', cx(SIDE[3]) + 28, 196, 'start');
-    h += edge('M' + (ou.x + W) + ',98 H1258 V440 H' + cx(MAIN[1]) + ' V148', 'dash ret', 'Ordered · Undecided · BSO done · callback released → back to the active farmers, scored again every day', 700, 432, 'middle');
+    for (var i = 0; i < MAIN.length - 1; i++) h += edge('M' + (MAIN[i].x + W) + ',' + my + ' L' + (MAIN[i + 1].x - 2) + ',' + my, 'dash', i === 1 ? '70%' : '', (MAIN[i].x + W + MAIN[i + 1].x) / 2, my - 8, 'middle');
+    var pr = B.priority, ou = B.outcomes, tl = B.today;
+    h += edge('M' + cx(B.onboard) + ',' + (20 + H) + ' V' + (MY - 4), 'dash', '30%', cx(B.onboard) + 8, (20 + H + MY) / 2 + 4, 'start');
+    h += edge('M' + cx(pr) + ',' + mb + ' V' + (st - 2), 'dash', 'capacity only', cx(pr) + 8, (mb + st) / 2, 'start');
+    h += edge('M' + cx(ou) + ',' + mb + ' V' + (mb + 50) + ' H' + cx(B.out) + ' V' + (st - 2), 'dash', 'not interested · not reachable', cx(B.out) + 8, mb + 42, 'start');
+    h += edge('M' + cx(B.callbacks) + ',' + (mb + 50) + ' V' + (st - 2), 'dash', 'callback', cx(B.callbacks) - 8, (mb + 50 + st) / 2 + 10, 'end');
+    h += edge('M' + cx(ou) + ',' + (mb + 50) + ' V' + (st - 2), 'dash', 'price / trust', cx(ou) + 8, (mb + 50 + st) / 2 + 10, 'start');
+    h += edge('M' + (cx(B.callbacks) + 24) + ',' + (st - 2) + ' V' + (mb + 4), 'dash', 'due date · same agronomist', cx(B.callbacks) + 32, mb + 26, 'start');
+    h += edge('M' + (ou.x + W) + ',' + my + ' H1296 V580 H' + cx(B.active) + ' V' + (mb + 4), 'dash ret', 'Ordered · Undecided · BSO done · callback released → back to the active farmers, scored again every day', 680, 572, 'middle');
     BOX.forEach(function (b) {
       var c = flow ? flow.boxes[b.c] : null, val = c == null ? '…' : fmt(c), sub = b.s === '@per' ? perLabel() : b.s;
-      h += '<g class="afbox' + (b.side ? ' side' : '') + (S.node === b.id ? ' sel' : '') + '" data-node="' + b.id + '" role="button" tabindex="0" aria-label="' + esc(b.t) + '"><rect class="bg" x="' + b.x + '" y="' + b.y + '" width="' + W + '" height="' + H + '" rx="14"/>'
+      h += '<g class="afbox' + (b.side ? ' side' : '') + (S.node === b.id ? ' sel' : '') + '" data-node="' + b.id + '" role="button" tabindex="0" aria-label="' + esc(b.t) + '"><rect class="bg" x="' + b.x + '" y="' + b.y + '" width="' + (b.w || W) + '" height="' + H + '" rx="14"/>'
         + (b.n ? '<circle cx="' + cx(b) + '" cy="' + b.y + '" r="11" fill="' + G + '"/><text x="' + cx(b) + '" y="' + (b.y + 4) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">' + b.n + '</text>' : '')
         + '<text class="aft" x="' + (b.x + 14) + '" y="' + (b.y + 28) + '">' + esc(b.t) + '</text><text class="afs" x="' + (b.x + 14) + '" y="' + (b.y + 46) + '">' + esc(sub) + '</text>'
         + '<text class="afc" x="' + (b.x + 14) + '" y="' + (b.y + 80) + '">' + val + '</text><text class="afu" x="' + (b.x + 14 + String(val).length * 15 + 6) + '" y="' + (b.y + 80) + '">' + esc(b.u) + '</text></g>';
@@ -81,7 +80,7 @@ window.AutoFlow = (function () {
     var d = data; if (!d) return '<p class="afh sub">Loading…</p>';
     var h = '<div class="afh"><h2>' + esc(d.title) + '</h2><span class="sub">' + (d.total != null ? fmt(d.total) + ' rows' : '') + '</span></div><p class="sub" style="margin:6px 0 0;color:' + MUTED + '">' + esc(d.blurb) + '</p>';
     if (d.upload === 'active') h += '<div class="afq"><button class="afb" data-up="active" type="button"' + (busy ? ' disabled' : '') + '>Upload active farmer list</button><input type="file" id="afile-active" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, district, crop, variety, DOS, land, source. Replaces the previous list.</span></div>';
-    if (d.upload === 'bolna') h += '<div class="afq"><button class="afb" data-up="bolna" type="button"' + (busy ? ' disabled' : '') + '>Upload Bolna AI leads</button><input type="file" id="afile-bolna" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, land and DOS. Leads with crop, land and DOS become active farmers.</span></div>';
+    if (d.upload === 'onboard') h += '<div class="afq"><button class="afb" data-up="onboard" type="button"' + (busy ? ' disabled' : '') + '>Upload new onboard farmers</button><input type="file" id="afile-onboard" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, variety, DOS and land. Half-filled POP is fine; the agronomist completes it on the call.</span></div>';
     if (d.summary) h += '<div class="afk">' + d.summary.map(function (k) { return '<div><b>' + fmt(k.value) + '</b><span>' + esc(k.label) + '</span></div>' }).join('') + '</div>';
     if (d.filters) h += '<div class="afch">' + d.filters.map(function (f) { return '<button type="button" data-f="' + esc(f.key) + '" aria-pressed="' + (d.f === f.key) + '">' + esc(f.label) + '<b>' + fmt(f.n) + '</b></button>' }).join('') + '</div>';
     h += '<div class="afq"><input id="afq" type="search" placeholder="Search name, ID, village or crop" value="' + esc(S.q) + '">'
@@ -106,7 +105,7 @@ window.AutoFlow = (function () {
     root.innerHTML = '<div class="af"><div class="card"><div class="afh"><h2>AI Agri Automations</h2><span class="sub">' + (flow ? (S.dist ? esc(S.dist) + ' farmers' : 'All districts') + ' · ' + esc(perLabel()) + ' · live, refreshes every minute · ' + new Date().toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Loading…') + '</span><span class="sp"></span>'
       + '<a class="afb ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated version</a><button class="afb" id="afref" type="button"' + (busy ? ' disabled' : '') + '>Refresh</button></div>'
       + controls() + kpis()
-      + (msg ? '<p style="margin:8px 0 0;color:' + G + '">' + esc(msg) + '</p>' : '') + '<p class="sub" style="margin:6px 0 8px;color:' + MUTED + '">Click any box to see the farmers behind it. Active farmers and Bolna AI leads take an upload. Nothing on the agronomist desks is changed from here.</p>' + svg() + '</div><div class="card" id="afdetail">' + detail() + '</div></div>';
+      + (msg ? '<p style="margin:8px 0 0;color:' + G + '">' + esc(msg) + '</p>' : '') + '<p class="sub" style="margin:6px 0 8px;color:' + MUTED + '">Click any box to see the farmers behind it. Active farmers and New onboard farmers take an upload. Nothing on the agronomist desks is changed from here.</p>' + svg() + '</div><div class="card" id="afdetail">' + detail() + '</div></div>';
     if (keepQ) { var q = document.getElementById('afq'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos) } catch (e) {} } }
   }
   function api(u, opt) { return fetch(u, Object.assign({credentials: 'same-origin', cache: 'no-store'}, opt || {})).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Error'); return j }) }) }
@@ -161,8 +160,8 @@ window.AutoFlow = (function () {
       var t = tabs.filter(function (m) { return m.ix.id >= 0 || m.ix.phone >= 0 }).sort(function (a, b) { return b.rows.length - a.rows.length })[0];
       if (!t || !t.rows.length) throw new Error('No tab with a Farmer ID or phone column and farmer rows was found.');
       var miss = ['name', 'phone', 'crop', 'dos', 'land'].filter(function (k) { return t.ix[k] < 0 });
-      var what = kind === 'active' ? 'active farmer list' : 'Bolna AI leads';
-      if (!confirm('Upload ' + file.name + ' as the ' + what + '?\n\nTab "' + t.name + '": ' + fmt(t.rows.length) + ' farmers.' + (miss.length ? '\nColumns not found: ' + miss.join(', ') + '.' : '') + '\n\n' + (kind === 'active' ? 'This replaces the previous active farmer list. ' : 'Leads are added; the same Farmer ID is updated. ') + 'Agronomist desks are not changed.')) { busy = false; msg = ''; return draw() }
+      var what = kind === 'active' ? 'active farmer list' : 'new onboard farmers';
+      if (!confirm('Upload ' + file.name + ' as the ' + what + '?\n\nTab "' + t.name + '": ' + fmt(t.rows.length) + ' farmers.' + (miss.length ? '\nColumns not found: ' + miss.join(', ') + '.' : '') + '\n\n' + (kind === 'active' ? 'This replaces the previous active farmer list. ' : 'Farmers are added; the same Farmer ID or phone is updated. ') + 'Agronomist desks are not changed.')) { busy = false; msg = ''; return draw() }
       var post = function (b) { return api('/api/admin/autoflow', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}) }, CH = 2000;
       if (kind === 'active') {
         await post({kind: 'active', op: 'begin', fileName: file.name});
@@ -170,10 +169,10 @@ window.AutoFlow = (function () {
         var fz = await post({kind: 'active', op: 'finish'}); msg = 'Done: ' + fmt(fz.rows) + ' farmers in the active farmer list.';
         S.node = 'active';
       } else {
-        var tot = {created: 0, updated: 0, activated: 0, needsDetails: 0};
-        for (var j = 0; j < t.rows.length; j += CH) { msg = 'Uploading ' + fmt(Math.min(j + CH, t.rows.length)) + ' of ' + fmt(t.rows.length) + '…'; draw(); var rr = await post({kind: 'bolna', fileName: file.name, rows: t.rows.slice(j, j + CH)}); Object.keys(tot).forEach(function (k) { tot[k] += rr[k] || 0 }) }
-        msg = 'Done: ' + fmt(tot.activated) + ' activated, ' + fmt(tot.needsDetails) + ' need crop, land or DOS (' + fmt(tot.created) + ' new, ' + fmt(tot.updated) + ' updated).';
-        S.node = 'bolnaleads';
+        var tot = {created: 0, updated: 0, full: 0, part: 0, none: 0};
+        for (var j = 0; j < t.rows.length; j += CH) { msg = 'Uploading ' + fmt(Math.min(j + CH, t.rows.length)) + ' of ' + fmt(t.rows.length) + '…'; draw(); var rr = await post({kind: 'onboard', fileName: file.name, rows: t.rows.slice(j, j + CH)}); Object.keys(tot).forEach(function (k) { tot[k] += rr[k] || 0 }) }
+        msg = 'Done: ' + fmt(tot.created) + ' new onboard farmers added, ' + fmt(tot.updated) + ' updated · POP half filled ' + fmt(tot.part) + ', complete ' + fmt(tot.full) + ', none ' + fmt(tot.none) + '.';
+        S.node = 'onboard';
       }
       S.f = ''; S.q = ''; S.offset = 0; data = null;
     } catch (x) { msg = 'Upload failed: ' + x.message }
@@ -183,7 +182,7 @@ window.AutoFlow = (function () {
   function onChange(e) {
     if (!root || !root.contains(e.target)) return;
     if (e.target.id === 'afile-active' && e.target.files && e.target.files[0]) return upload('active', e.target.files[0]);
-    if (e.target.id === 'afile-bolna' && e.target.files && e.target.files[0]) return upload('bolna', e.target.files[0]);
+    if (e.target.id === 'afile-onboard' && e.target.files && e.target.files[0]) return upload('onboard', e.target.files[0]);
     if (e.target.id === 'afdist') { S.dist = e.target.value; S.offset = 0; return reload() }
     if (e.target.id === 'afday' && e.target.value) { S.per = 'd:' + e.target.value; S.offset = 0; return reload() }
   }
