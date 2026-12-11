@@ -65,7 +65,7 @@ button:hover{border-color:var(--g)}button:focus-visible{outline:2px solid var(--
 </style>
 <section class="band stage">
   <div class="fig">
-    <svg id="svg" viewBox="0 0 1200 640" role="img" aria-label="Animated pipeline: Barabanki data to db_agrijunction to priority engine, which holds back no-POP, missed and locked farmers, builds today's list, splits it to agronomists A1 to AN, whose call outcomes go to four lanes that loop back.">
+    <svg id="svg" viewBox="0 0 1200 640" role="img" aria-label="Animated pipeline: Barabanki data to db_agrijunction to priority engine, which holds back no-POP, capacity-only and locked farmers, builds today's list, splits it to agronomists A1 to AN, whose call outcomes go to four lanes that loop back.">
       <defs>
         <pattern id="gp" width="40" height="40" patternUnits="userSpaceOnUse"><path class="grid" d="M40 0H0V40" fill="none"/></pattern>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -100,9 +100,9 @@ button:hover{border-color:var(--g)}button:focus-visible{outline:2px solid var(--
   <div class="card"><h2>What runs, and when</h2>
     <ol class="steps" id="steps">
       <li data-k="pull"><span class="t">05:00</span><div><b>Pull fresh farmer data</b>Barabanki 99k into db_agrijunction, active farmers at stages S1–S7.</div></li>
-      <li data-k="unlock"><span class="t">05:10</span><div><b>Release expired callback locks</b>Past the date, or a second delay: back to the normal pool.</div></li>
+      <li data-k="unlock"><span class="t">05:10</span><div><b>Release expired callback locks</b>Date gone (3 days after it), or a 2nd ask again: back to the normal pool.</div></li>
       <li data-k="score"><span class="t">05:20</span><div><b>Score everyone not locked</b>Priority = T × (0.55·L + 0.1·S + 0.35·R) × z.</div></li>
-      <li data-k="route"><span class="t">05:30</span><div><b>Route side channels</b>No POP to Bolna AI, 3 missed calls in a row to WhatsApp.</div></li>
+      <li data-k="route"><span class="t">05:30</span><div><b>Route side channels</b>No POP to Bolna AI, capacity-only farmers to a daily WhatsApp.</div></li>
       <li data-k="build"><span class="t">05:40</span><div><b>Build each agronomist's list</b>Own callbacks first, max 40% of the day; fresh priority farmers split equally.</div></li>
       <li data-k="report"><span class="t">05:50</span><div><b>Send the morning report</b>Calls made, connected, orders, callbacks due vs done.</div></li>
       <li data-k="desk"><span class="t">09:00</span><div><b>Agronomists log in and call</b>Each sees only their list and taps one outcome per call.</div></li>
@@ -137,11 +137,11 @@ box("db", 222, 252, 168, 92, "db_agrijunction", "Active · S1–S7");
   el("circle", { cx: 520, cy: 298, r: 62, class: "body" }, g);
   const t = el("text", { x: 520, y: 292, "text-anchor": "middle" }, g); t.textContent = "Priority";
   const t2 = el("text", { x: 520, y: 314, "text-anchor": "middle" }, g); t2.textContent = "engine";
-  const f = el("text", { x: 520, y: 408, "text-anchor": "middle", class: "s" }, g); f.textContent = "T × (0.6L + 0.2S + 0.2R) × z";
+  const f = el("text", { x: 520, y: 408, "text-anchor": "middle", class: "s" }, g); f.textContent = "T × (0.55L + 0.1S + 0.35R) × z";
   nodes.eng = { g, cx: 520, cy: 298, x: 458, y: 236, w: 124, h: 124 };
 }
 box("p1", 300, 470, 150, 56, "Bolna AI", "No POP, one time");
-box("p2", 460, 470, 150, 56, "WhatsApp", "3 missed in a row");
+box("p2", 460, 470, 150, 56, "WhatsApp", "Capacity only, daily");
 box("p3", 620, 470, 150, 56, "Waiting", "Locked or z = 0", "sky");
 box("list", 648, 252, 160, 92, "Today's list", "Callbacks ≤ 40%");
 const ag = [["A1", 150], ["A2", 228], ["A3", 306], ["AN", 462]];
@@ -218,10 +218,10 @@ function hourAt(ms) { let t = ms % DAY; for (const [a, b, d] of SEG) { if (t <= 
 const EVENTS = [
   [5.0, () => { setPhase("Nightly job", "Running on its own"); step("pull"); on("src"); on("db"); log("Job started. Pulling Barabanki data (99k farmers)", "w"); emit("src-db", 30, "g", 1000, 1400); }],
   [5.08, () => log("db_agrijunction: keeping active farmers at stages S1–S7")],
-  [5.167, () => { step("unlock"); on("p3"); log("Releasing callback locks past their date or on a second delay", "sky"); emit("loop-cb", 8, "sky", 1600, 900); }],
+  [5.167, () => { step("unlock"); on("p3"); log("Releasing callback locks: date gone, or a 2nd ask again", "sky"); emit("loop-cb", 8, "sky", 1600, 900); }],
   [5.333, () => { step("score"); on("eng"); nodes.eng.g.classList.add("spin"); log("Scoring every unlocked farmer: k, T, L, S, R, z"); emit("db-eng", 34, "g", 900, 1500); }],
   [5.42, () => log("Tiers set: Call first ≥ 40, Call next ≥ 20")],
-  [5.5, () => { step("route"); on("p1"); on("p2"); log("No POP for crop → Bolna AI, one time"); log("3 missed calls in a row → WhatsApp"); emit("eng-p1", 8, "g", 1000, 700); emit("eng-p2", 8, "g", 1000, 700); emit("eng-p3", 8, "sky", 1000, 700); }],
+  [5.5, () => { step("route"); on("p1"); on("p2"); log("No POP for crop → Bolna AI, one time"); log("Capacity only → daily WhatsApp"); emit("eng-p1", 8, "g", 1000, 700); emit("eng-p2", 8, "g", 1000, 700); emit("eng-p3", 8, "sky", 1000, 700); }],
   [5.667, () => { step("build"); on("list"); log("Building lists: own callbacks first, max 40% of each day", "sky"); emit("eng-list", 30, "g", 800, 1200); }],
   [5.75, () => { ag.forEach(([n]) => { on(n); emit("list-" + n, 9, "g", 900, 900); }); log("Fresh priority farmers dealt out equally to A1 … AN"); }],
   [5.833, () => { step("report"); log("Morning report sent: calls, connected, orders, callbacks due vs done", "w"); }],
@@ -230,7 +230,7 @@ const EVENTS = [
   [18.0, () => { setPhase("Desk closed", "Outcomes saved"); log("Desk closed. Outcomes, locks and callback dates saved", "w"); }],
   [21.0, () => { step("loop"); setPhase("Loop", "Feeding tomorrow's run"); log("Saved outcomes queued for tomorrow's 05:00 job"); emit("loop-fun", 22, "g", 2200, 1500); emit("loop-cb", 10, "sky", 2400, 1500); }]
 ];
-const OUT = [["fun", "g", "Order placed / undecided / no pickup → active funnel", 5], ["cb", "sky", "Callback → locked to owner, date within 7 days", 4], ["sen", "coral", "Price, trust or demo → senior agronomist", 1], ["out", "grey", "Not interested / wrong number → out of flow", 1]];
+const OUT = [["fun", "g", "Order placed / undecided / no pickup → active funnel", 5], ["cb", "sky", "Callback → locked to owner, date within 7 days", 4], ["sen", "coral", "Price, trust or demo → senior agronomist", 1], ["out", "grey", "Not interested / not reachable → out of flow", 1]];
 function deskCall() {
   const a = ag[Math.floor(Math.random() * ag.length)][0];
   const tot = OUT.reduce((s, o) => s + o[3], 0); let r = Math.random() * tot, o = OUT[0];
