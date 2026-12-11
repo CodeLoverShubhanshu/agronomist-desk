@@ -101,7 +101,7 @@ button:hover{border-color:var(--g)}button:focus-visible{outline:2px solid var(--
     <ol class="steps" id="steps">
       <li data-k="pull"><span class="t">05:00</span><div><b>Pull fresh farmer data</b>Barabanki 99k into db_agrijunction, active farmers at stages S1–S7.</div></li>
       <li data-k="unlock"><span class="t">05:10</span><div><b>Release expired callback locks</b>Past the date, or a second delay: back to the normal pool.</div></li>
-      <li data-k="score"><span class="t">05:20</span><div><b>Score everyone not locked</b>Priority = T × (0.6·L + 0.2·S + 0.2·R) × z.</div></li>
+      <li data-k="score"><span class="t">05:20</span><div><b>Score everyone not locked</b>Priority = T × (0.55·L + 0.1·S + 0.35·R) × z.</div></li>
       <li data-k="route"><span class="t">05:30</span><div><b>Route side channels</b>No POP to Bolna AI, 3 missed calls in a row to WhatsApp.</div></li>
       <li data-k="build"><span class="t">05:40</span><div><b>Build each agronomist's list</b>Own callbacks first, max 40% of the day; fresh priority farmers split equally.</div></li>
       <li data-k="report"><span class="t">05:50</span><div><b>Send the morning report</b>Calls made, connected, orders, callbacks due vs done.</div></li>
@@ -220,7 +220,7 @@ const EVENTS = [
   [5.08, () => log("db_agrijunction: keeping active farmers at stages S1–S7")],
   [5.167, () => { step("unlock"); on("p3"); log("Releasing callback locks past their date or on a second delay", "sky"); emit("loop-cb", 8, "sky", 1600, 900); }],
   [5.333, () => { step("score"); on("eng"); nodes.eng.g.classList.add("spin"); log("Scoring every unlocked farmer: k, T, L, S, R, z"); emit("db-eng", 34, "g", 900, 1500); }],
-  [5.42, () => log("Tiers set: Call first ≥ 55, Call next ≥ 30")],
+  [5.42, () => log("Tiers set: Call first ≥ 40, Call next ≥ 20")],
   [5.5, () => { step("route"); on("p1"); on("p2"); log("No POP for crop → Bolna AI, one time"); log("3 missed calls in a row → WhatsApp"); emit("eng-p1", 8, "g", 1000, 700); emit("eng-p2", 8, "g", 1000, 700); emit("eng-p3", 8, "sky", 1000, 700); }],
   [5.667, () => { step("build"); on("list"); log("Building lists: own callbacks first, max 40% of each day", "sky"); emit("eng-list", 30, "g", 800, 1200); }],
   [5.75, () => { ag.forEach(([n]) => { on(n); emit("list-" + n, 9, "g", 900, 900); }); log("Fresh priority farmers dealt out equally to A1 … AN"); }],
