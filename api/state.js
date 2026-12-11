@@ -66,12 +66,14 @@ module.exports = route(async (req, res) => {
          WHERE d.user_id = $1 AND e->'by'->>'role' = 'admin'
            AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof($2::jsonb->'uploads') = 'array' THEN $2::jsonb->'uploads' ELSE '[]'::jsonb END) i WHERE i->>'id' = e->>'id')),
        rm AS (SELECT CASE WHEN jsonb_typeof(c.state->'adminRemoved') = 'array' THEN c.state->'adminRemoved' ELSE '[]'::jsonb END AS ids,
-                        COALESCE(c.state->'adminClear', $2::jsonb->'adminClear', 'null'::jsonb) AS clr FROM cur c)
+                        COALESCE(c.state->'adminClear', $2::jsonb->'adminClear', 'null'::jsonb) AS clr,
+                        CASE WHEN jsonb_typeof(c.state->'adminFupClear') = 'array' THEN c.state->'adminFupClear' ELSE COALESCE($2::jsonb->'adminFupClear', 'null'::jsonb) END AS fcl FROM cur c)
        UPDATE desk_state SET
          state = jsonb_set(jsonb_set($2::jsonb, '{uploads}',
              COALESCE((SELECT jsonb_agg(CASE WHEN rm.ids ? (e->>'id') THEN e || '{"removed": true}'::jsonb ELSE e END)
                        FROM jsonb_array_elements((CASE WHEN jsonb_typeof($2::jsonb->'uploads') = 'array' THEN $2::jsonb->'uploads' ELSE '[]'::jsonb END) || keep.lists) e), '[]'::jsonb)),
-           '{adminRemoved}', rm.ids) || CASE WHEN jsonb_typeof(rm.clr) = 'object' THEN jsonb_build_object('adminClear', rm.clr) ELSE '{}'::jsonb END,
+           '{adminRemoved}', rm.ids) || CASE WHEN jsonb_typeof(rm.clr) = 'object' THEN jsonb_build_object('adminClear', rm.clr) ELSE '{}'::jsonb END
+             || CASE WHEN jsonb_typeof(rm.fcl) = 'array' THEN jsonb_build_object('adminFupClear', rm.fcl) ELSE '{}'::jsonb END,
          report = COALESCE($3::jsonb, report), version = version + 1, updated_at = now()
        FROM keep, rm
        WHERE user_id = $1 AND ($5 OR version = $4) RETURNING version, updated_at, jsonb_array_length(keep.lists) AS kept, rm.ids AS removed`,

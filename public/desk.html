@@ -1350,7 +1350,12 @@ if (isObj(S.adminClear) && S.adminClear.at) { const C = S.adminClear, t = Date.p
   if (ty.includes('Callback')) S.newFup.forEach(x => { const ts = /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, o = S.fup[x.id] || {}; if (o.status === 'done' || (ts && ts > t)) return; S.fup[x.id] = Object.assign({}, o, {status: 'done', cleared: C.at}); n++ });
   if (ty.includes('Undecided')) S.undecided.forEach(u => { if (u.closed || u.ni || (u.at && u.at > day)) return; u.closed = true; u.cleared = C.at; n++ });
   if (ty.includes('Pending call')) S.uploads.forEach(u => { if (u.removed || !u.at || istDay(u.at) >= day) return; u.removed = true; u.cleared = C.at; n++ });
-  if (n) window.__BOOT.adminCleared = n } S.uploads = S.uploads.filter(u => u.id && Array.isArray(u.rows) && Array.isArray(u.farmers)); S.log = S.log.filter(x => x.f && x.d); S.newOrders = S.newOrders.filter(x => x.id && x.f && Array.isArray(x.items));
+  if (n) window.__BOOT.adminCleared = n }
+/* the super admin put a farmer back on a new priority list: that farmer's callbacks and undecided set before that moment are closed here (one farmer at a time) */
+if (Array.isArray(S.adminFupClear)) { let n = 0; S.adminFupClear.forEach(c => { if (!c || !c.f || !c.at) return; const t = Date.parse(c.at) || 0, day = String(c.at).slice(0, 10);
+  S.newFup.forEach(x => { if (x.f !== c.f) return; const ts = /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, o = S.fup[x.id] || {}; if (o.status === 'done' || (ts && ts > t)) return; S.fup[x.id] = Object.assign({}, o, {status: 'done', cleared: c.at, why: 'Put back on a priority list'}); n++ });
+  S.undecided.forEach(u => { if (u.f !== c.f || u.closed || (u.at && u.at > day)) return; u.closed = true; u.cleared = c.at; n++ }) }); if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
+S.uploads = S.uploads.filter(u => u.id && Array.isArray(u.rows) && Array.isArray(u.farmers)); S.log = S.log.filter(x => x.f && x.d); S.newOrders = S.newOrders.filter(x => x.id && x.f && Array.isArray(x.items));
 [...S.log, ...(OPS.LOG || [])].forEach(l => { if (l.out === 'Resolved') { const ord = /^Order .* edited/.test(l.note || ''); l.ch = 'Note'; l.out = ord ? 'Order edited' : 'Details updated'; l.topic = ord ? 'Order' : 'Farmer details' } });   /* no "Resolved": detail edits are notes, not calls */
 /* One order ID = one order. An exact copy saved twice is dropped; a different order that reused an ID gets the next free ID (nothing is lost). */
 (function dedupeOrders() {

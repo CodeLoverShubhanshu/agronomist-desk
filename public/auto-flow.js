@@ -2,7 +2,7 @@
    Active farmers and New onboard farmers take an upload. Counts follow the district and the day picked at the top, and refresh every minute. */
 window.AutoFlow = (function () {
   'use strict';
-  var root = null, S = {node: 'active', f: '', q: '', offset: 0, dist: 'Barabanki', per: 'today', asof: '', sel: null, newPer: 20, allowOther: false, plan: null, planBusy: false, planMsg: ''}, flow = null, data = null, busy = false, msg = '', timer = null, qTimer = null, loadSeq = 0, flowSeq = 0;
+  var root = null, S = {node: 'active', f: '', q: '', offset: 0, dist: 'Barabanki', per: 'today', asof: '', sel: null, newPer: 20, allowOther: false, takeBack: true, plan: null, planBusy: false, planMsg: ''}, flow = null, data = null, busy = false, msg = '', timer = null, qTimer = null, loadSeq = 0, flowSeq = 0;
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c] }) };
   var fmt = function (n) { return (+n || 0).toLocaleString('en-IN') };
   var G = '#2B5E45', DEEP = '#1F4A35', MINT = '#E4F1E9', LINE = '#DFE6E2', MUTED = '#61706A';
@@ -110,30 +110,31 @@ window.AutoFlow = (function () {
     var h = '<div class="card" style="margin-top:12px;background:#F7FAF8"><div class="afh"><h2 style="font-size:17px">Make the lists</h2><span class="sub">Call first farmers (priority as of ' + esc(asofLabel()) + ') split equally + new onboard farmers for each agronomist you tick. Farmers already on that agronomist\'s desk are left out.</span></div>'
       + '<div class="afch">' + B.agronomists.map(function (a) { return '<button type="button" data-agsel="' + a.id + '" aria-pressed="' + !!S.sel[a.id] + '">' + esc(a.name) + '</button>' }).join('') + '<button type="button" data-agall="1">All</button><button type="button" data-agall="0">None</button></div>'
       + '<div class="afq"><label class="sub" style="display:flex;align-items:center;gap:6px">New onboard per agronomist <input type="number" id="afnewper" min="0" max="200" value="' + S.newPer + '" style="min-width:0;width:80px"></label>'
+      + '<label class="sub" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="afback" style="min-width:0;width:auto"' + (S.takeBack ? ' checked' : '') + '> Farmers already on a ticked agronomist\'s desk: remove their old callback / undecided and put them back on that agronomist\'s new list (with where they left off)</label>'
       + '<label class="sub" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="afallow" style="min-width:0;width:auto"' + (S.allowOther ? ' checked' : '') + '> Also give farmers who are on another agronomist\'s desk</label>'
       + '<button class="afb ghost" id="afplan" type="button"' + (any && !S.planBusy ? '' : ' disabled') + '>Check overlap</button>'
       + '<button class="afb" id="afcommit" type="button"' + (P && P.agronomists.some(function (a) { return a.total }) && !S.planBusy ? '' : ' disabled') + '>' + (P ? 'Upload lists to ' + P.agronomists.filter(function (a) { return a.total }).length + ' agronomist' + (P.agronomists.filter(function (a) { return a.total }).length === 1 ? '' : 's') : 'Upload lists') + '</button></div>';
     if (S.planMsg) h += '<p class="sub" style="margin:8px 0 0;color:' + G + '">' + esc(S.planMsg) + '</p>';
     if (P) {
       var ot = Object.keys(P.onOtherBy || {}).map(function (k) { return k + ' ' + P.onOtherBy[k] }).join(' · ');
-      h += '<p class="sub" style="margin:10px 0 0">Overlap check: ' + fmt(P.poolCallFirst) + ' Call first farmers · <b>' + fmt(P.skip.onSelected) + '</b> already on a picked agronomist\'s desk (left out) · <b>' + fmt(P.skip.onOther) + '</b> on another agronomist\'s desk' + (P.allowOther ? ' (given anyway)' : ' (left out' + (ot ? ': ' + esc(ot) : '') + ')') + (P.skip.noPhone ? ' · ' + fmt(P.skip.noPhone) + ' without a phone' : '')
+      h += '<p class="sub" style="margin:10px 0 0">Overlap check: ' + fmt(P.poolCallFirst) + ' Call first farmers · ' + (P.takeBack ? '<b>' + fmt(P.skip.takenBack) + '</b> already on a picked agronomist\'s desk (old callback / undecided removed, put back on the same agronomist\'s list)' + (P.skip.pending ? ' · <b>' + fmt(P.skip.pending) + '</b> still pending on a list there, not called yet (left as they are)' : '') : '<b>' + fmt(P.skip.onSelected) + '</b> already on a picked agronomist\'s desk (left out)') + ' · <b>' + fmt(P.skip.onOther) + '</b> on another agronomist\'s desk' + (P.allowOther ? ' (given anyway)' : ' (left out' + (ot ? ': ' + esc(ot) : '') + ')') + (P.skip.noPhone ? ' · ' + fmt(P.skip.noPhone) + ' without a phone' : '')
         + '. New onboard: ' + fmt(P.poolOnboard) + ' uploaded, ' + fmt(P.obSkip.onSelected + P.obSkip.onOther) + ' already on a desk.</p>'
-        + '<div class="aftb"><table><thead><tr><th>Agronomist</th><th>Call first</th><th>New onboard</th><th>List</th><th>First farmers</th></tr></thead><tbody>'
-        + P.agronomists.map(function (a) { return '<tr><td><b>' + esc(a.name) + '</b></td><td>' + fmt(a.callFirst) + '</td><td>' + fmt(a.onboard) + (a.onboard < P.newPer ? ' <span class="afy warm">short</span>' : '') + '</td><td><b>' + fmt(a.total) + '</b></td><td>' + a.sample.map(function (r) { return esc(r[0]) + ' (' + esc(r[3]) + ')' }).join(', ') + '</td></tr>' }).join('') + '</tbody></table></div>';
+        + '<div class="aftb"><table><thead><tr><th>Agronomist</th><th>Call first</th><th>of which put back</th><th>New onboard</th><th>List</th><th>First farmers</th></tr></thead><tbody>'
+        + P.agronomists.map(function (a) { return '<tr><td><b>' + esc(a.name) + '</b></td><td>' + fmt(a.callFirst) + '</td><td>' + fmt(a.back) + '</td><td>' + fmt(a.onboard) + (a.onboard < P.newPer ? ' <span class="afy warm">short</span>' : '') + '</td><td><b>' + fmt(a.total) + '</b></td><td>' + a.sample.map(function (r) { return esc(r[0]) + ' (' + esc(r[3]) + ')' }).join(', ') + '</td></tr>' }).join('') + '</tbody></table></div>';
     }
     return h + '</div>';
   }
   function selIds() { return Object.keys(S.sel || {}).filter(function (k) { return S.sel[k] }).join(',') }
-  function readBuilder() { var n = document.getElementById('afnewper'), c = document.getElementById('afallow'); if (n) S.newPer = Math.max(0, Math.min(200, Math.round(+n.value || 0))); if (c) S.allowOther = c.checked }
+  function readBuilder() { var n = document.getElementById('afnewper'), c = document.getElementById('afallow'), k = document.getElementById('afback'); if (k) S.takeBack = k.checked; if (n) S.newPer = Math.max(0, Math.min(200, Math.round(+n.value || 0))); if (c) S.allowOther = c.checked }
   function runPlan() {
     readBuilder(); S.planBusy = true; S.planMsg = 'Checking overlap…'; draw();
-    api('/api/admin/autoflow?op=plan' + qs() + '&agros=' + selIds() + '&newPer=' + S.newPer + '&allowOther=' + (S.allowOther ? 1 : 0)).then(function (j) { S.plan = j; S.planMsg = '' }).catch(function (e) { S.planMsg = 'Could not check: ' + e.message }).then(function () { S.planBusy = false; draw() });
+    api('/api/admin/autoflow?op=plan' + qs() + '&agros=' + selIds() + '&newPer=' + S.newPer + '&allowOther=' + (S.allowOther ? 1 : 0) + '&takeBack=' + (S.takeBack ? 1 : 0)).then(function (j) { S.plan = j; S.planMsg = '' }).catch(function (e) { S.planMsg = 'Could not check: ' + e.message }).then(function () { S.planBusy = false; draw() });
   }
   function runCommit() {
     var P = S.plan; if (!P) return; var L = P.agronomists.filter(function (a) { return a.total });
-    if (!confirm('Upload these lists now?\n\n' + L.map(function (a) { return a.name + ': ' + a.callFirst + ' call first + ' + a.onboard + ' new onboard = ' + a.total }).join('\n') + '\n\nEach list is added to that agronomist\'s call queue, like "Upload call list" on the admin desk. The overlap is checked again just before saving.')) return;
+    if (!confirm('Upload these lists now?\n\n' + L.map(function (a) { return a.name + ': ' + a.callFirst + ' call first' + (a.back ? ' (' + a.back + ' put back)' : '') + ' + ' + a.onboard + ' new onboard = ' + a.total }).join('\n') + (P.takeBack && P.skip.takenBack ? '\n\n' + P.skip.takenBack + ' farmers already on these desks: their old callbacks / undecided are removed and they come back on the new list.' : '') + '\n\nEach list is added to that agronomist\'s call queue, like "Upload call list" on the admin desk. The overlap is checked again just before saving.')) return;
     S.planBusy = true; S.planMsg = 'Uploading the lists…'; draw();
-    api('/api/admin/autoflow', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: 'lists', district: S.dist, asof: S.asof, agros: selIds(), newPer: S.newPer, allowOther: S.allowOther})})
+    api('/api/admin/autoflow', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: 'lists', district: S.dist, asof: S.asof, agros: selIds(), newPer: S.newPer, allowOther: S.allowOther, takeBack: S.takeBack})})
       .then(function (j) { S.planMsg = 'Uploaded: ' + (j.uploaded.length ? j.uploaded.map(function (a) { return a.name + ' ' + a.total + ' (' + a.callFirst + ' call first + ' + a.onboard + ' new)' }).join(' · ') : 'nothing to upload') + '. The agronomists see the list when they open or refresh their desk.'; S.plan = null })
       .catch(function (e) { S.planMsg = 'Upload failed: ' + e.message }).then(function () { S.planBusy = false; S.per = 'today'; reload() });
   }
@@ -242,7 +243,7 @@ window.AutoFlow = (function () {
     if (e.target.id === 'afile-active' && e.target.files && e.target.files[0]) return upload('active', e.target.files[0]);
     if (e.target.id === 'afile-onboard' && e.target.files && e.target.files[0]) return upload('onboard', e.target.files[0]);
     if (e.target.id === 'afdist') { S.dist = e.target.value; S.offset = 0; S.plan = null; return reload() }
-    if (e.target.id === 'afnewper' || e.target.id === 'afallow') { readBuilder(); S.plan = null; S.planMsg = ''; return draw() }
+    if (e.target.id === 'afnewper' || e.target.id === 'afallow' || e.target.id === 'afback') { readBuilder(); S.plan = null; S.planMsg = ''; return draw() }
     if (e.target.id === 'afday' && e.target.value) { S.per = 'd:' + e.target.value; S.offset = 0; return reload() }
   }
   function onInput(e) { if (e.target.id === 'afq' && root && root.contains(e.target)) { S.q = e.target.value; S.offset = 0; clearTimeout(qTimer); qTimer = setTimeout(loadNode, 350) } }
