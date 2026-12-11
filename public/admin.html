@@ -585,9 +585,9 @@ function clrCsv(P) {
 }
 
 /* ---------- AI Agri Automations (super admin only, read-only) ---------- */
-let AUTO = null, AUTO_BUSY = false, AUTO_ERR = '';
+let AUTO = null, AUTO_BUSY = false, AUTO_ERR = '', AUTO_DIST = 'Barabanki';   /* district filter, Barabanki farmers by default ('' = all districts) */
 async function loadAuto() { AUTO_BUSY = true; AUTO_ERR = ''; render();
-  try { AUTO = await api('/api/admin/automation') } catch (e) { AUTO_ERR = e.message } AUTO_BUSY = false; render() }
+  try { AUTO = await api('/api/admin/automation' + (AUTO_DIST ? '?district=' + encodeURIComponent(AUTO_DIST) : '')) } catch (e) { AUTO_ERR = e.message } AUTO_BUSY = false; render() }
 const cbFlowSvg = () => `<svg viewBox="0 0 760 470" role="img" aria-label="Callback flow: lock, daily list, expiry" style="width:100%;max-width:860px;display:block;margin:6px auto 0;font-family:var(--body)">
  <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#8A968F" stroke-width="1.6"/></marker></defs>
  <g font-size="14" text-anchor="middle">
@@ -612,8 +612,11 @@ function vAuto() {
   if (!DATA.me.superadmin) return `<section class="card" style="margin-top:14px"><h2>Not available</h2><p>Only the super admin sees AI Agri Automations.</p></section>`;
   if (!AUTO && !AUTO_BUSY && !AUTO_ERR) setTimeout(loadAuto, 0);
   const A = AUTO, n = v => Number(v || 0).toLocaleString('en-IN'), pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
-  const top = `<div class="head"><div><h1>AI Agri Automations</h1><p>Super admin view of the automated call flow over every agronomist desk${A ? ' · ' + esc(A.today) : ''} · read-only, nothing on the desks is changed</p></div>
-    <div class="acts"><a class="btn ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated flow</a><button class="btn" type="button" data-autoref${AUTO_BUSY ? ' disabled' : ''}>${AUTO_BUSY ? 'Loading…' : 'Refresh'}</button></div></div>`;
+  const top = `<div class="head"><div><h1>AI Agri Automations</h1><p>${AUTO_DIST ? esc(AUTO_DIST) + ' farmers' : 'All districts'} · automated call flow over every agronomist desk${A ? ' · ' + esc(A.today) : ''} · read-only, nothing on the desks is changed</p></div>
+    <div class="acts"><label class="rm" style="display:flex;align-items:center;gap:6px">District <select id="autodist" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px"${AUTO_BUSY ? ' disabled' : ''}>
+      <option value=""${AUTO_DIST ? '' : ' selected'}>All districts${A ? ' (' + n(A.districts.reduce((t, d) => t + d.farmers, 0)) + ')' : ''}</option>
+      ${(A ? A.districts : [{name: 'Barabanki'}]).concat(A && AUTO_DIST && !A.districts.some(d => d.name === AUTO_DIST) ? [{name: AUTO_DIST, farmers: 0}] : []).map(d => `<option value="${esc(d.name)}"${d.name === AUTO_DIST ? ' selected' : ''}>${esc(d.name)}${d.farmers != null ? ' (' + n(d.farmers) + ')' : ''}</option>`).join('')}</select></label>
+      <a class="btn ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated flow</a><button class="btn" type="button" data-autoref${AUTO_BUSY ? ' disabled' : ''}>${AUTO_BUSY ? 'Loading…' : 'Refresh'}</button></div></div>`;
   if (AUTO_ERR) return top + `<section class="card" style="margin-top:14px"><h2>Could not load</h2><p>${esc(AUTO_ERR)}</p></section>`;
   if (!A) return top + `<section class="card" style="margin-top:14px"><p>Reading every desk…</p></section>`;
   const T = A.totals, D = A.detail, L = Object.fromEntries(A.lanes);
@@ -679,6 +682,7 @@ async function load(quiet) {
     DATA = o; USERS = u.users; if (g) USAGE = g; TODAY = localISO(new Date()); render();
   } catch (e) { if (!quiet) $('view').innerHTML = `<section class="card"><h2>Could not load</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="location.reload()">Try again</button></section>` }
 }
+document.addEventListener('change', e => { if (e.target && e.target.id === 'autodist') { AUTO_DIST = e.target.value; loadAuto() } });
 document.addEventListener('toggle', e => { if (e.target.id === 'distd') DOPEN = e.target.open }, true);
 document.addEventListener('click', e => { const d = document.getElementById('distd'); if (d && d.open && !d.contains(e.target)) { d.open = false; DOPEN = false } });
 document.addEventListener('click', async e => {
