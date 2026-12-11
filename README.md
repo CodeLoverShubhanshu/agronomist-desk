@@ -72,7 +72,10 @@ sowing date in the uploaded list create the POP.
   filled) → agronomist desks → call outcome, and the side lanes WhatsApp, out of flow, callback queue, senior → BSO. Click a box for its farmers. District filter
   (Barabanki by default) and day filter (today, yesterday, 7 / 30 days, all, a picked day); refreshes every minute. **Active farmers** takes an upload of the
   active farmer list (replaces the previous one) and **New onboard farmers** takes uploads of newly onboarded farmers (added / updated). Uploads are kept in
-  their own table `auto_kv`; the agronomist desks are only read, never changed, from this tab. The super admin can read the team chat but not write in it. Changing the
+  their own table `auto_kv`. **Priority engine** box: pick a day and "Generate priority" (k counts from that day); it shows the tiers, rows to check and crops
+  missing from POP. **Call lists** box → "Make the lists": tick agronomists, "Check overlap" (farmers already on a ticked agronomist's desk are left out; farmers
+  on another agronomist's desk too, unless that box is ticked), then "Upload lists": each ticked agronomist gets an equal share of the Call first farmers plus
+  20 new onboard farmers, added to their desk like the admin's "Upload call list". This is the only action in the tab that writes to the desks. The super admin can read the team chat but not write in it. Changing the
   password in Vercel and redeploying signs the super admin out. `/flow` is the animated flow.
 - **Callback flow** (`lib/callback-rules.js`, same numbers as `CBR` in `public/desk.html`): 1 · lock: a callback stays with the agronomist who logged it, date at most
   7 days ahead · 3 · daily list: due callbacks come first, at most 40% of the agronomist's call target, the rest roll to tomorrow, oldest first · 4 · expiry: asking
