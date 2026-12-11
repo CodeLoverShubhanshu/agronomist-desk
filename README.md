@@ -67,8 +67,12 @@ sowing date in the uploaded list create the POP.
 
 ## AI Agri Automations (super admin) and the call flow
 - **Super admin login**: set `SUPERADMIN_USERNAME` and `SUPERADMIN_PASSWORD` (12+ characters) in Vercel → Settings → Environment Variables. Not stored in the database.
-  The super admin sees the admin desk exactly as the admin does, plus the **AI Agri Automations** tab (`/api/admin/automation`, read-only: funnel counts,
-  callback locks, priority engine tiers, today's lists as the flow would build them). The super admin can read the team chat but not write in it. Changing the
+  The super admin sees the admin desk exactly as the admin does, plus the **AI Agri Automations** tab (`public/auto-flow.js`, `/api/admin/autoflow`, `lib/autoflow.js`):
+  the call flow as boxes (farmer data → active farmers → priority engine → Bolna AI leads → call lists → agronomist desks → call outcome, and the side lanes
+  Bolna no-POP, WhatsApp, out of flow, callback queue, senior → BSO). Click a box for its farmers. District filter (Barabanki by default) and day filter
+  (today, yesterday, 7 / 30 days, all, a picked day); refreshes every minute. **Active farmers** takes an upload of the active farmer list (replaces the
+  previous one) and **Bolna AI leads** takes Bolna lead uploads (added / updated; crop + land + DOS → activated). Uploads are kept in their own table
+  `auto_kv`; the agronomist desks are only read, never changed, from this tab. The super admin can read the team chat but not write in it. Changing the
   password in Vercel and redeploying signs the super admin out. `/flow` is the animated flow.
 - **Callback flow** (`lib/callback-rules.js`, same numbers as `CBR` in `public/desk.html`): 1 · lock: a callback stays with the agronomist who logged it, date at most
   7 days ahead · 3 · daily list: due callbacks come first, at most 40% of the agronomist's call target, the rest roll to tomorrow, oldest first · 4 · expiry: asking

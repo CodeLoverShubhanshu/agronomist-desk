@@ -1,0 +1,200 @@
+/* AI Agri Automations (super admin): the call flow as boxes. Click a box to see the farmers behind it.
+   Active farmers and Bolna AI leads take an upload. Counts follow the district and the day picked at the top, and refresh every minute. */
+window.AutoFlow = (function () {
+  'use strict';
+  var root = null, S = {node: 'active', f: '', q: '', offset: 0, dist: 'Barabanki', per: 'today'}, flow = null, data = null, busy = false, msg = '', timer = null, qTimer = null, loadSeq = 0, flowSeq = 0;
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c] }) };
+  var fmt = function (n) { return (+n || 0).toLocaleString('en-IN') };
+  var G = '#2B5E45', DEEP = '#1F4A35', MINT = '#E4F1E9', LINE = '#DFE6E2', MUTED = '#61706A';
+  var W = 160, H = 96;
+  var BOX = [
+    {id: 'master', x: 20, y: 50, n: '1', t: 'Farmer data', s: 'desks + lists', c: 'master', u: 'farmers'},
+    {id: 'active', x: 198, y: 50, n: '2', t: 'Active farmers', s: 'upload the list', c: 'active', u: 'farmers'},
+    {id: 'priority', x: 376, y: 50, n: '3', t: 'Priority engine', s: 'Call first + next', c: 'priority', u: 'to call'},
+    {id: 'bolnaleads', x: 554, y: 50, n: '4', t: 'Bolna AI leads', s: 'upload leads', c: 'bolnaleads', u: 'activated'},
+    {id: 'today', x: 732, y: 50, n: '5', t: 'Call lists', s: '@per', c: 'today', u: 'farmers'},
+    {id: 'desks', x: 910, y: 50, n: '6', t: 'Agronomist desks', s: 'A1 … AN', c: 'desks', u: 'agronomists'},
+    {id: 'outcomes', x: 1088, y: 50, n: '7', t: 'Call outcome', s: '@per', c: 'outcomes', u: 'calls'},
+    {id: 'bolna', x: 376, y: 290, n: '', t: 'Bolna AI · no POP', s: 'crop not in POP', c: 'bolna', u: 'farmers', side: 1},
+    {id: 'whatsapp', x: 554, y: 290, n: '', t: 'WhatsApp', s: 'capacity only · daily', c: 'whatsapp', u: 'farmers', side: 1},
+    {id: 'out', x: 732, y: 290, n: '', t: 'Out of flow', s: 'not interested, closed', c: 'out', u: 'farmers', side: 1},
+    {id: 'callbacks', x: 910, y: 290, n: '', t: 'Callback queue', s: 'locked to the owner', c: 'callbacks', u: 'open', side: 1},
+    {id: 'senior', x: 1088, y: 290, n: '', t: 'Senior → BSO', s: 'price · trust · demo', c: 'senior', u: 'referred', side: 1}
+  ];
+  function css() {
+    if (document.getElementById('afCss')) return;
+    var st = document.createElement('style'); st.id = 'afCss';
+    st.textContent = '.af{margin-top:14px;display:flex;flex-direction:column;gap:14px}.af .card{background:#fff;border:1px solid ' + LINE + ';border-radius:16px;padding:16px 18px}'
+      + '.afh{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.afh h2{margin:0;font:600 20px Outfit,Mukta,system-ui,sans-serif;color:' + DEEP + '}.afh .sp{flex:1}.afh .sub{color:' + MUTED + ';font-size:14px}'
+      + '.afb{border:0;background:' + G + ';color:#fff;border-radius:10px;padding:9px 14px;font:600 15px Mukta,system-ui,sans-serif;cursor:pointer}.afb:disabled{opacity:.6}.afb.ghost{background:#fff;color:' + G + ';border:1px solid ' + G + '}'
+      + '.afsvg{width:100%;height:auto;display:block}.afbox{cursor:pointer}.afbox rect.bg{fill:#fff;stroke:' + LINE + ';stroke-width:1.5;transition:all .15s}.afbox:hover rect.bg{stroke:' + G + ';stroke-width:2.5;filter:drop-shadow(0 4px 10px rgba(43,94,69,.25))}'
+      + '.afbox.sel rect.bg{fill:' + MINT + ';stroke:' + G + ';stroke-width:3}.afbox.side rect.bg{fill:#FBFCFB}.afbox.side.sel rect.bg{fill:' + MINT + '}'
+      + '.afbox text{font-family:Mukta,system-ui,sans-serif;pointer-events:none}.aft{font-weight:700;font-size:16px;fill:#1D2A24}.afs{font-size:12.5px;fill:' + MUTED + '}.afc{font:700 26px Outfit,Mukta,system-ui,sans-serif;fill:' + G + '}.afu{font-size:12px;fill:' + MUTED + '}'
+      + '.afe{fill:none;stroke:' + G + ';stroke-width:2.2}.afe.dash{stroke-dasharray:7 6;animation:afd 1.2s linear infinite}.afe.ret{stroke:#A7B8AE}@keyframes afd{to{stroke-dashoffset:-26}}.afl{font:500 12px Mukta,system-ui,sans-serif;fill:' + MUTED + '}'
+      + '.afch{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}.afch button{border:1px solid ' + LINE + ';background:#fff;border-radius:999px;padding:6px 12px;font:500 14px Mukta,system-ui,sans-serif;cursor:pointer;color:#1D2A24}.afch button[aria-pressed=true]{background:' + G + ';color:#fff;border-color:' + G + '}.afch b{margin-left:4px}'
+      + '.afk{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 0}.afk div{background:' + MINT + ';border-radius:12px;padding:8px 14px;min-width:96px}.afk b{display:block;font:700 22px Outfit,Mukta,system-ui,sans-serif;color:' + DEEP + '}.afk span{font-size:13px;color:' + MUTED + '}'
+      + '.aftb{overflow:auto;margin-top:12px;border:1px solid ' + LINE + ';border-radius:12px}.aftb table{border-collapse:collapse;width:100%;font-size:14px}.aftb th{position:sticky;top:0;background:#F3F6F4;text-align:left;padding:8px 10px;color:' + MUTED + ';font-weight:600;white-space:nowrap}.aftb td{padding:7px 10px;border-top:1px solid #EEF2EF;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}.aftb tr:hover td{background:#FAFCFB}'
+      + '.afy{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600}.afy.green{background:#E4F1E9;color:' + DEEP + '}.afy.warm{background:#FFF1DD;color:#9A5B07}.afy.hot{background:#FCEBEC;color:#C9353A}.afy.mute{background:#EEF1EF;color:' + MUTED + '}.afy.blue{background:#E6EFFB;color:#2457A6}'
+      + '.afq{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}.afq input{font:inherit;border:1px solid ' + LINE + ';border-radius:10px;padding:8px 12px;min-width:240px}.afp{margin-left:auto;display:flex;gap:8px;align-items:center;color:' + MUTED + ';font-size:14px}.afp button{border:1px solid ' + LINE + ';background:#fff;border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}.afp button:disabled{opacity:.4;cursor:default}';
+    document.head.appendChild(st);
+  }
+
+
+  function perLabel() { return flow ? flow.period.label : ({today: 'today', yday: 'yesterday', '7': 'last 7 days', '30': 'last 30 days', all: 'all time'})[S.per] || S.per.slice(2) }
+  function edge(d, cls, label, lx, ly, anchor) {
+    return '<path class="afe ' + (cls || '') + '" d="' + d + '" marker-end="url(#afa' + (cls === 'dash ret' ? 'r' : '') + ')"/>' + (label ? '<text class="afl" x="' + lx + '" y="' + ly + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(label) + '</text>' : '');
+  }
+  function svg() {
+    var MAIN = BOX.filter(function (b) { return !b.side }), SIDE = BOX.filter(function (b) { return b.side });
+    var cx = function (b) { return b.x + W / 2 };
+    var h = '<svg class="afsvg" viewBox="0 0 1260 460" role="img" aria-label="Call flow: farmer data, active farmers, priority engine, Bolna AI leads, call lists, agronomist desks, call outcome, and the side lanes"><defs>'
+      + '<marker id="afa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + G + '"/></marker>'
+      + '<marker id="afar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A7B8AE"/></marker></defs>';
+    for (var i = 0; i < MAIN.length - 1; i++) h += edge('M' + (MAIN[i].x + W) + ',98 L' + (MAIN[i + 1].x - 2) + ',98', 'dash');
+    var pr = MAIN[2], ou = MAIN[6];
+    h += edge('M' + cx(pr) + ',146 V288', 'dash', 'crop not in POP', cx(pr) - 8, 236, 'end');
+    h += edge('M' + (cx(pr) + 30) + ',146 V218 H' + cx(SIDE[1]) + ' V288', 'dash', 'capacity only', cx(SIDE[1]) + 8, 210);
+    h += edge('M' + cx(ou) + ',146 V218 H' + cx(SIDE[2]) + ' V288', 'dash', 'not interested · not reachable', cx(SIDE[2]) + 8, 210);
+    h += edge('M' + cx(SIDE[3]) + ',218 V288', 'dash', 'callback', cx(SIDE[3]) + 8, 262);
+    h += edge('M' + cx(ou) + ',218 V288', 'dash', 'price / trust', cx(ou) + 8, 262);
+    h += edge('M' + (cx(SIDE[3]) + 20) + ',288 V148', 'dash', 'due date · same agronomist', cx(SIDE[3]) + 28, 196, 'start');
+    h += edge('M' + (ou.x + W) + ',98 H1258 V440 H' + cx(MAIN[1]) + ' V148', 'dash ret', 'Ordered · Undecided · BSO done · callback released → back to the active farmers, scored again every day', 700, 432, 'middle');
+    BOX.forEach(function (b) {
+      var c = flow ? flow.boxes[b.c] : null, val = c == null ? '…' : fmt(c), sub = b.s === '@per' ? perLabel() : b.s;
+      h += '<g class="afbox' + (b.side ? ' side' : '') + (S.node === b.id ? ' sel' : '') + '" data-node="' + b.id + '" role="button" tabindex="0" aria-label="' + esc(b.t) + '"><rect class="bg" x="' + b.x + '" y="' + b.y + '" width="' + W + '" height="' + H + '" rx="14"/>'
+        + (b.n ? '<circle cx="' + cx(b) + '" cy="' + b.y + '" r="11" fill="' + G + '"/><text x="' + cx(b) + '" y="' + (b.y + 4) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">' + b.n + '</text>' : '')
+        + '<text class="aft" x="' + (b.x + 14) + '" y="' + (b.y + 28) + '">' + esc(b.t) + '</text><text class="afs" x="' + (b.x + 14) + '" y="' + (b.y + 46) + '">' + esc(sub) + '</text>'
+        + '<text class="afc" x="' + (b.x + 14) + '" y="' + (b.y + 80) + '">' + val + '</text><text class="afu" x="' + (b.x + 14 + String(val).length * 15 + 6) + '" y="' + (b.y + 80) + '">' + esc(b.u) + '</text></g>';
+    });
+    return h + '</svg>';
+  }
+  function cell(v) { return v && typeof v === 'object' ? '<span class="afy ' + esc(v.c) + '">' + esc(v.t) + '</span>' : esc(v); }
+  function kpis() {
+    if (!flow) return '';
+    var s = flow.summary, pc = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–' };
+    var K = [['b', 'Farmers in the flow', s.farmers, fmt(s.onDesks) + ' on agronomist desks (a farmer on 2 desks counts once)'], ['g', 'Active funnel', s.active, pc(s.active, s.farmers) + ' of farmers · ' + fmt(s.undecided) + ' undecided back'],
+      ['v', 'Callbacks locked', s.callback, fmt(s.dueToday) + ' due today · ' + fmt(s.rolled) + ' roll over'], ['w', 'Senior check (BSO)', s.senior, 'price, trust or demo'],
+      ['r', 'Out of flow (closed)', s.out, fmt(s.notInterested) + ' not interested · ' + fmt(s.notReachable) + ' not reachable'], ['g', 'Farmers who ordered', s.ordered, fmt(flow.boxes.orders) + ' orders ' + perLabel()]];
+    return '<div class="kpis" style="margin:12px 0 4px">' + K.map(function (k) { return '<div class="kpi ' + k[0] + '"><span>' + k[1] + '</span><b class="num">' + fmt(k[2]) + '</b><small>' + esc(k[3]) + '</small></div>' }).join('') + '</div>';
+  }
+  function detail() {
+    var d = data; if (!d) return '<p class="afh sub">Loading…</p>';
+    var h = '<div class="afh"><h2>' + esc(d.title) + '</h2><span class="sub">' + (d.total != null ? fmt(d.total) + ' rows' : '') + '</span></div><p class="sub" style="margin:6px 0 0;color:' + MUTED + '">' + esc(d.blurb) + '</p>';
+    if (d.upload === 'active') h += '<div class="afq"><button class="afb" data-up="active" type="button"' + (busy ? ' disabled' : '') + '>Upload active farmer list</button><input type="file" id="afile-active" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, district, crop, variety, DOS, land, source. Replaces the previous list.</span></div>';
+    if (d.upload === 'bolna') h += '<div class="afq"><button class="afb" data-up="bolna" type="button"' + (busy ? ' disabled' : '') + '>Upload Bolna AI leads</button><input type="file" id="afile-bolna" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, land and DOS. Leads with crop, land and DOS become active farmers.</span></div>';
+    if (d.summary) h += '<div class="afk">' + d.summary.map(function (k) { return '<div><b>' + fmt(k.value) + '</b><span>' + esc(k.label) + '</span></div>' }).join('') + '</div>';
+    if (d.filters) h += '<div class="afch">' + d.filters.map(function (f) { return '<button type="button" data-f="' + esc(f.key) + '" aria-pressed="' + (d.f === f.key) + '">' + esc(f.label) + '<b>' + fmt(f.n) + '</b></button>' }).join('') + '</div>';
+    h += '<div class="afq"><input id="afq" type="search" placeholder="Search name, ID, village or crop" value="' + esc(S.q) + '">'
+      + '<span class="afp"><button type="button" data-pg="-1"' + (d.offset <= 0 ? ' disabled' : '') + '>Previous</button>' + (d.total ? (d.offset + 1) + '–' + Math.min(d.offset + d.rows.length, d.total) + ' of ' + fmt(d.total) : 'No rows') + '<button type="button" data-pg="1"' + (d.offset + d.limit >= d.total ? ' disabled' : '') + '>Next</button></span></div>';
+    h += '<div class="aftb"><table><thead><tr>' + d.columns.map(function (c) { return '<th>' + esc(c) + '</th>' }).join('') + '</tr></thead><tbody>'
+      + (d.rows.length ? d.rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + cell(c) + '</td>' }).join('') + '</tr>' }).join('') : '<tr><td colspan="' + d.columns.length + '" style="padding:18px;color:' + MUTED + '">Nothing here right now.</td></tr>') + '</tbody></table></div>';
+    return h;
+  }
+  function controls() {
+    var D = flow ? flow.districts : [{name: 'Barabanki'}], all = flow ? flow.districts.reduce(function (t, d) { return t + d.n }, 0) : null;
+    if (S.dist && !D.some(function (d) { return d.name === S.dist })) D = D.concat([{name: S.dist, n: 0}]);
+    var P = [['today', 'Today'], ['yday', 'Yesterday'], ['7', '7 days'], ['30', '30 days'], ['all', 'All']];
+    return '<div class="afh" style="margin-top:10px;gap:10px"><label class="sub" style="display:flex;align-items:center;gap:6px">District <select id="afdist" style="font:inherit;padding:6px 8px;border:1px solid ' + LINE + ';border-radius:8px">'
+      + '<option value=""' + (S.dist ? '' : ' selected') + '>All districts' + (all != null ? ' (' + fmt(all) + ')' : '') + '</option>'
+      + D.map(function (d) { return '<option value="' + esc(d.name) + '"' + (d.name === S.dist ? ' selected' : '') + '>' + esc(d.name) + (d.n != null ? ' (' + fmt(d.n) + ')' : '') + '</option>' }).join('') + '</select></label>'
+      + '<div class="afch" style="margin:0">' + P.map(function (p) { return '<button type="button" data-afper="' + p[0] + '" aria-pressed="' + (S.per === p[0]) + '">' + p[1] + '</button>' }).join('')
+      + '<input type="date" id="afday" value="' + (S.per.indexOf('d:') === 0 ? S.per.slice(2) : '') + '" style="font:inherit;border:1px solid ' + LINE + ';border-radius:999px;padding:4px 10px" aria-label="Pick a day"></div></div>';
+  }
+  function draw() {
+    if (!root) return;
+    var keepQ = document.activeElement && document.activeElement.id === 'afq', pos = keepQ ? document.activeElement.selectionStart : 0;
+    root.innerHTML = '<div class="af"><div class="card"><div class="afh"><h2>AI Agri Automations</h2><span class="sub">' + (flow ? (S.dist ? esc(S.dist) + ' farmers' : 'All districts') + ' · ' + esc(perLabel()) + ' · live, refreshes every minute · ' + new Date().toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Loading…') + '</span><span class="sp"></span>'
+      + '<a class="afb ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated version</a><button class="afb" id="afref" type="button"' + (busy ? ' disabled' : '') + '>Refresh</button></div>'
+      + controls() + kpis()
+      + (msg ? '<p style="margin:8px 0 0;color:' + G + '">' + esc(msg) + '</p>' : '') + '<p class="sub" style="margin:6px 0 8px;color:' + MUTED + '">Click any box to see the farmers behind it. Active farmers and Bolna AI leads take an upload. Nothing on the agronomist desks is changed from here.</p>' + svg() + '</div><div class="card" id="afdetail">' + detail() + '</div></div>';
+    if (keepQ) { var q = document.getElementById('afq'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos) } catch (e) {} } }
+  }
+  function api(u, opt) { return fetch(u, Object.assign({credentials: 'same-origin', cache: 'no-store'}, opt || {})).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Error'); return j }) }) }
+  function qs() { return '&district=' + encodeURIComponent(S.dist) + '&per=' + encodeURIComponent(S.per) }
+  function loadFlow() { var seq = ++flowSeq; return api('/api/admin/autoflow?op=flow' + qs()).then(function (j) { if (seq !== flowSeq) return; flow = j; draw() }).catch(function (e) { msg = 'Could not load: ' + e.message; draw() }) }
+  function loadNode() {
+    var seq = ++loadSeq, u = '/api/admin/autoflow?op=node&node=' + encodeURIComponent(S.node) + qs() + '&offset=' + S.offset + '&limit=50' + (S.f ? '&f=' + encodeURIComponent(S.f) : '') + (S.q ? '&q=' + encodeURIComponent(S.q) : '');
+    return api(u).then(function (j) { if (seq !== loadSeq) return; data = j; if (S.f === '' && j.f) S.f = j.f; draw() }).catch(function (e) { if (seq !== loadSeq) return; data = {title: 'Could not load', blurb: e.message, columns: [], rows: [], total: 0, offset: 0, limit: 50}; draw() });
+  }
+  function reload() { loadFlow(); loadNode() }
+  function pick(id) { S.node = id; S.f = ''; S.q = ''; S.offset = 0; data = null; draw(); loadNode(); var d = document.getElementById('afdetail'); if (d && d.scrollIntoView) d.scrollIntoView({behavior: 'smooth', block: 'start'}) }
+  function onClick(e) {
+    if (!root || !root.contains(e.target)) return;
+    var bx = e.target.closest('[data-node]'); if (bx) return pick(bx.getAttribute('data-node'));
+    var pe = e.target.closest('[data-afper]'); if (pe) { S.per = pe.getAttribute('data-afper'); S.offset = 0; return reload() }
+    var f = e.target.closest('[data-f]'); if (f) { S.f = f.getAttribute('data-f'); S.offset = 0; return loadNode() }
+    var pg = e.target.closest('[data-pg]'); if (pg) { S.offset = Math.max(0, S.offset + 50 * (+pg.getAttribute('data-pg'))); return loadNode() }
+    var up = e.target.closest('[data-up]'); if (up) { var fi = document.getElementById('afile-' + up.getAttribute('data-up')); if (fi) { fi.value = ''; fi.click() } return }
+    if (e.target.id === 'afref') return reload();
+  }
+  /* ---- read an Excel or CSV file in the browser ---- */
+  function loadXLSX() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      sc.onload = function () { window.XLSX ? ok(window.XLSX) : no(new Error('Excel reader did not load')) }; sc.onerror = function () { no(new Error('Excel reader could not be loaded. Check the internet.')) }; document.head.appendChild(sc) });
+  }
+  var p2 = function (n) { return String(n).padStart(2, '0') };
+  function cellOf(XL, c) {
+    if (!c || c.v == null) return '';
+    if (c.t === 'n' && c.z && XL.SSF.is_date(c.z)) { if (c.v < 367) return Math.round(c.v * 100) / 100; var d = XL.SSF.parse_date_code(c.v); return d.y + '-' + p2(d.m) + '-' + p2(d.d) }
+    if (c.t === 'b' || c.t === 'e') return '';
+    return typeof c.v === 'string' ? c.v.trim() : c.v;
+  }
+  function readTab(XL, ws, name) {
+    var A = [], rg = ws['!ref'] ? XL.utils.decode_range(ws['!ref']) : null;
+    if (rg) for (var R = rg.s.r; R <= rg.e.r; R++) { var row = []; for (var C = rg.s.c; C <= rg.e.c; C++) row.push(cellOf(XL, ws[XL.utils.encode_cell({r: R, c: C})])); if (row.some(function (c) { return c !== '' })) A.push(row) }
+    var best = 0, bn = -1; for (var i = 0; i < Math.min(12, A.length); i++) { var n = A[i].filter(function (c) { return typeof c === 'string' && c && isNaN(+c) }).length; if (n > bn) { bn = n; best = i } }
+    return {name: name, header: (A[best] || []).map(function (c) { return String(c) }), data: A.slice(best + 1)};
+  }
+  var COLS = {id: [/^farmers?[\s_.]*(id|code)$/, /^(farmer|id|code)$/], name: [/^(farmer[\s_]*)?name$/, /name/], phone: [/phone|mobile|contact/], village: [/village/], district: [/district/], crop: [/^crop([\s_]*name)?$/, /^crop(?!.*type)(?!.*no)/],
+    variety: [/variety/], dos: [/^dos$|date of sowing|sowing|^crop[\s_]*dos/], land: [/land|acre/], source: [/^source|tag/]};
+  function mapRows(t) {
+    var Hd = t.header.map(function (h) { return String(h).trim().toLowerCase() }), ix = {};
+    Object.keys(COLS).forEach(function (k) { ix[k] = -1; COLS[k].some(function (re) { var i = Hd.findIndex(function (h) { return re.test(h) }); if (i >= 0) { ix[k] = i; return true } return false }) });
+    return {ix: ix, rows: t.data.map(function (r) { var o = {}; Object.keys(ix).forEach(function (k) { o[k] = ix[k] >= 0 && r[ix[k]] != null ? r[ix[k]] : '' }); return o }).filter(function (o) { return String(o.id) !== '' || String(o.phone) !== '' })};
+  }
+  async function upload(kind, file) {
+    busy = true; msg = 'Reading ' + file.name + '…'; draw();
+    try {
+      var XL = await loadXLSX(), wb = XL.read(await file.arrayBuffer(), {type: 'array', cellNF: true});
+      var tabs = wb.SheetNames.map(function (n) { return readTab(XL, wb.Sheets[n], n) }).map(function (t) { var m = mapRows(t); m.name = t.name; return m });
+      var t = tabs.filter(function (m) { return m.ix.id >= 0 || m.ix.phone >= 0 }).sort(function (a, b) { return b.rows.length - a.rows.length })[0];
+      if (!t || !t.rows.length) throw new Error('No tab with a Farmer ID or phone column and farmer rows was found.');
+      var miss = ['name', 'phone', 'crop', 'dos', 'land'].filter(function (k) { return t.ix[k] < 0 });
+      var what = kind === 'active' ? 'active farmer list' : 'Bolna AI leads';
+      if (!confirm('Upload ' + file.name + ' as the ' + what + '?\n\nTab "' + t.name + '": ' + fmt(t.rows.length) + ' farmers.' + (miss.length ? '\nColumns not found: ' + miss.join(', ') + '.' : '') + '\n\n' + (kind === 'active' ? 'This replaces the previous active farmer list. ' : 'Leads are added; the same Farmer ID is updated. ') + 'Agronomist desks are not changed.')) { busy = false; msg = ''; return draw() }
+      var post = function (b) { return api('/api/admin/autoflow', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}) }, CH = 2000;
+      if (kind === 'active') {
+        await post({kind: 'active', op: 'begin', fileName: file.name});
+        for (var i = 0; i < t.rows.length; i += CH) { msg = 'Uploading ' + fmt(Math.min(i + CH, t.rows.length)) + ' of ' + fmt(t.rows.length) + '…'; draw(); await post({kind: 'active', op: 'part', rows: t.rows.slice(i, i + CH)}) }
+        var fz = await post({kind: 'active', op: 'finish'}); msg = 'Done: ' + fmt(fz.rows) + ' farmers in the active farmer list.';
+        S.node = 'active';
+      } else {
+        var tot = {created: 0, updated: 0, activated: 0, needsDetails: 0};
+        for (var j = 0; j < t.rows.length; j += CH) { msg = 'Uploading ' + fmt(Math.min(j + CH, t.rows.length)) + ' of ' + fmt(t.rows.length) + '…'; draw(); var rr = await post({kind: 'bolna', fileName: file.name, rows: t.rows.slice(j, j + CH)}); Object.keys(tot).forEach(function (k) { tot[k] += rr[k] || 0 }) }
+        msg = 'Done: ' + fmt(tot.activated) + ' activated, ' + fmt(tot.needsDetails) + ' need crop, land or DOS (' + fmt(tot.created) + ' new, ' + fmt(tot.updated) + ' updated).';
+        S.node = 'bolnaleads';
+      }
+      S.f = ''; S.q = ''; S.offset = 0; data = null;
+    } catch (x) { msg = 'Upload failed: ' + x.message }
+    busy = false; reload();
+  }
+  function onKey(e) { if ((e.key === 'Enter' || e.key === ' ') && root && root.contains(e.target) && e.target.closest && e.target.closest('[data-node]')) { e.preventDefault(); pick(e.target.closest('[data-node]').getAttribute('data-node')) } }
+  function onChange(e) {
+    if (!root || !root.contains(e.target)) return;
+    if (e.target.id === 'afile-active' && e.target.files && e.target.files[0]) return upload('active', e.target.files[0]);
+    if (e.target.id === 'afile-bolna' && e.target.files && e.target.files[0]) return upload('bolna', e.target.files[0]);
+    if (e.target.id === 'afdist') { S.dist = e.target.value; S.offset = 0; return reload() }
+    if (e.target.id === 'afday' && e.target.value) { S.per = 'd:' + e.target.value; S.offset = 0; return reload() }
+  }
+  function onInput(e) { if (e.target.id === 'afq' && root && root.contains(e.target)) { S.q = e.target.value; S.offset = 0; clearTimeout(qTimer); qTimer = setTimeout(loadNode, 350) } }
+  var bound = false;
+  return {
+    mount: function (el) {
+      css(); root = el; if (!bound) { document.addEventListener('click', onClick); document.addEventListener('keydown', onKey); document.addEventListener('input', onInput); document.addEventListener('change', onChange); bound = true }
+      draw(); if (!flow) loadFlow(); if (!data) loadNode();
+      clearInterval(timer); timer = setInterval(function () { if (root && document.body.contains(root) && !busy) { loadFlow(); if (!S.q) loadNode() } }, 60000);
+    },
+    unmount: function () { root = null; clearInterval(timer) }
+  };
+})();
