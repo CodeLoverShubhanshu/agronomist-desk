@@ -11,6 +11,7 @@ module.exports = route(async (req, res) => {
   if (req.method === 'POST') {
     const b = await readBody(req);
     if (b.read != null) { await query(`UPDATE users SET chat_read = GREATEST(chat_read, $2), last_seen = now() WHERE id = $1`, [u.id, Math.max(0, parseInt(b.read, 10) || 0)]); return send(res, 200, { ok: true }) }
+    if (u.superadmin) return send(res, 403, { error: 'The super admin can read the team chat but not write in it.' });
     if (b.del != null) {
       const id = parseInt(b.del, 10) || 0;
       const { rows } = await query(`UPDATE chat_messages SET deleted = TRUE, deleted_at = now(), body = '' WHERE id = $1 AND NOT deleted AND ($2 OR user_id = $3) RETURNING id`, [id, u.role === 'admin', u.id]);

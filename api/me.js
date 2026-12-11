@@ -5,6 +5,7 @@ const { requireUser, send, readBody, hashPassword, checkPassword, setSession, pu
 module.exports = route(async (req, res) => {
   const u = await requireUser(req, res); if (!u) return;
   if (req.method === 'POST') {
+    if (u.superadmin) return send(res, 400, { error: 'The super admin password is set in Vercel (SUPERADMIN_PASSWORD).' });
     const b = await readBody(req);
     if (!(await checkPassword(b.current || '', u.pass_hash))) return send(res, 400, { error: 'Current password is wrong.' });
     if (String(b.next || '').length < 8) return send(res, 400, { error: 'New password needs at least 8 characters.' });

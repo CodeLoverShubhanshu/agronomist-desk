@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gramik desk automation</title>
+<meta name="claude:search" content="An animated, dark control-room view of an automated farmer-calling loop. A simulated day runs on a clock: a nightly job pulls farmer data, scores it, builds each agronomist's call list and routes farmers to WhatsApp or an AI voice agent, then agronomists log call outcomes that feed back into the next night's run. Glowing particles flow along the pipeline while a live log prints each step. Also known as an automation flow diagram or pipeline visualization.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: control room at night, calm and exact; the system speaks for itself
+   IDEA: a mission-control screen watching a crop-calling loop run unattended
+   PICTURE: one large live pipeline, farmers as glowing particles, a 24h clock driving it
+   COLOUR and TYPE: forest-night ground, leaf green for live flow, sky for callbacks, coral for senior; Sora + Plex Mono log
+   LAYOUT: title band, full-width pipeline, log and step rail beside each other below */
+:root{color-scheme:dark;--bg:#05130e;--panel:#0a2018;--line:#16402f;--ink:#e6f4ec;--mute:#8fb3a3;--g:#3ddc84;--g2:#a6f3c8;--sky:#79c6ff;--coral:#ff8f6b;--grey:#71857c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Sora,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(4vw,16px)}
+h1{font:700 clamp(30px,4.4vw,50px)/1.05 Sora,sans-serif;margin:0;text-wrap:balance;letter-spacing:-.01em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:flex-end;justify-content:space-between;padding-bottom:8px}
+.top p{margin:10px 0 0;color:var(--mute);max-width:60ch}
+.clock{display:flex;gap:18px;align-items:center}
+.time{font:500 clamp(34px,5vw,56px)/1 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;color:var(--g)}
+.phase{font-size:14px;color:var(--mute);max-width:16ch}
+.phase b{display:block;color:var(--ink);font-weight:600;font-size:16px}
+.ctl{display:flex;gap:10px}
+button{font:600 14px Sora,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--g)}button:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+</style>
+<header class="band top">
+  <div>
+    <h1>The agronomist desk runs itself, every day</h1>
+    <p>From 99k Barabanki farmers to each agronomist's morning list and back: one nightly job, one desk app, no sheets uploaded by hand.</p>
+  </div>
+  <div class="clock">
+    <div class="time" id="clock" aria-live="off">00:00</div>
+    <div class="phase" id="phase"><b>Night</b>Waiting for the nightly job</div>
+    <div class="ctl"><button type="button" id="play" aria-pressed="true">Pause</button><button type="button" id="restart">Restart day</button></div>
+  </div>
+</header>
+
+<style>
+.stage{padding-top:0}
+.fig{position:relative;width:100%;aspect-ratio:1200/640;border:1px solid var(--line);border-radius:18px;background:radial-gradient(120% 90% at 45% 45%,#0c2a1f 0%,#05130e 70%);overflow:hidden}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.fig .grid{stroke:#0e2c21;stroke-width:1}
+.wire{fill:none;stroke:#1a4a37;stroke-width:2}
+.wire.loop{stroke-dasharray:6 8}
+.node rect,.node circle.body{fill:#0b241b;stroke:#1f5a43;stroke-width:1.5;transition:stroke .4s,fill .4s}
+.node.on rect,.node.on circle.body{stroke:var(--g);fill:#0f3326}
+.node text{fill:var(--ink);font:600 17px Sora,sans-serif}
+.node text.s{fill:var(--mute);font:400 14px Sora,sans-serif}
+.node.sky.on rect{stroke:var(--sky);fill:#0d2a36}.node.coral.on rect{stroke:var(--coral);fill:#33190f}.node.grey.on rect{stroke:var(--grey)}
+.ring{fill:none;stroke:var(--g);stroke-width:1.5;opacity:.35;transform-box:fill-box;transform-origin:center}
+.spin .ring.a{animation:rot 3s linear infinite}.spin .ring.b{animation:rot 5s linear infinite reverse}
+@keyframes rot{to{transform:rotate(360deg)}}
+.lab{fill:var(--mute);font:400 14px Sora,sans-serif}
+.note{color:var(--mute);font-size:13px;margin:10px 2px 0}
+</style>
+<section class="band stage">
+  <div class="fig">
+    <svg id="svg" viewBox="0 0 1200 640" role="img" aria-label="Animated pipeline: Barabanki data to db_agrijunction to priority engine, which holds back no-POP, missed and locked farmers, builds today's list, splits it to agronomists A1 to AN, whose call outcomes go to four lanes that loop back.">
+      <defs>
+        <pattern id="gp" width="40" height="40" patternUnits="userSpaceOnUse"><path class="grid" d="M40 0H0V40" fill="none"/></pattern>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#2f7a5b" stroke-width="1.6"/></marker>
+      </defs>
+      <rect width="1200" height="640" fill="url(#gp)" opacity=".6"/>
+      <g id="wires"></g>
+      <g id="nodes"></g>
+      <g id="dots" filter="url(#glow)"></g>
+    </svg>
+  </div>
+  <p class="note">Simulated day. Particles show how farmers move through the flow, not real call volumes.</p>
+</section>
+
+<style>
+.below{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;padding-top:0}
+@media(max-width:860px){.below{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.card h2{font:600 18px Sora,sans-serif;margin:0 0 12px}
+.log{font:400 13.5px/1.7 "IBM Plex Mono",monospace;height:300px;overflow:auto;color:var(--g2);margin:0;padding:0;list-style:none}
+.log li span{color:var(--mute);margin-right:10px}
+.log li.sky{color:var(--sky)}.log li.coral{color:var(--coral)}.log li.w{color:var(--ink)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:10px 12px;border-radius:10px;border:1px solid transparent;color:var(--mute);transition:all .3s}
+.steps li b{color:var(--ink);font-weight:600;display:block}
+.steps li .t{font:500 14px "IBM Plex Mono",monospace;color:var(--mute);white-space:nowrap}
+.steps li.on{border-color:var(--g);background:#0f3326;color:var(--ink)}.steps li.on .t{color:var(--g)}
+.steps li.done .t{color:var(--g)}
+</style>
+<section class="band below">
+  <div class="card"><h2>System log</h2><ul class="log" id="log" aria-live="polite"></ul></div>
+  <div class="card"><h2>What runs, and when</h2>
+    <ol class="steps" id="steps">
+      <li data-k="pull"><span class="t">05:00</span><div><b>Pull fresh farmer data</b>Barabanki 99k into db_agrijunction, active farmers at stages S1–S7.</div></li>
+      <li data-k="unlock"><span class="t">05:10</span><div><b>Release expired callback locks</b>Past the date, or a second delay: back to the normal pool.</div></li>
+      <li data-k="score"><span class="t">05:20</span><div><b>Score everyone not locked</b>Priority = T × (0.6·L + 0.2·S + 0.2·R) × z.</div></li>
+      <li data-k="route"><span class="t">05:30</span><div><b>Route side channels</b>No POP to Bolna AI, 3 missed calls in a row to WhatsApp.</div></li>
+      <li data-k="build"><span class="t">05:40</span><div><b>Build each agronomist's list</b>Own callbacks first, max 40% of the day; fresh priority farmers split equally.</div></li>
+      <li data-k="report"><span class="t">05:50</span><div><b>Send the morning report</b>Calls made, connected, orders, callbacks due vs done.</div></li>
+      <li data-k="desk"><span class="t">09:00</span><div><b>Agronomists log in and call</b>Each sees only their list and taps one outcome per call.</div></li>
+      <li data-k="loop"><span class="t">Night</span><div><b>Outcomes feed the next run</b>Locks, callback dates, missed counts and orders are saved for tomorrow's job.</div></li>
+    </ol>
+  </div>
+</section>
+
+<script>
+{
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const svg = $("svg"), W = $("wires"), N = $("nodes"), D = $("dots");
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+// ---- nodes ----
+const nodes = {};
+function box(id, x, y, w, h, t, s, cls) {
+  const g = el("g", { class: "node " + (cls || "") }, N);
+  el("rect", { x, y, width: w, height: h, rx: 12 }, g);
+  const tt = el("text", { x: x + w / 2, y: y + (s ? h / 2 - 6 : h / 2 + 6), "text-anchor": "middle" }, g); tt.textContent = t;
+  if (s) { const st = el("text", { x: x + w / 2, y: y + h / 2 + 16, "text-anchor": "middle", class: "s" }, g); st.textContent = s; }
+  nodes[id] = { g, x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
+}
+box("src", 30, 252, 160, 92, "Barabanki data", "99k farmers");
+box("db", 222, 252, 168, 92, "db_agrijunction", "Active · S1–S7");
+// engine core
+{
+  const g = el("g", { class: "node" }, N);
+  el("circle", { cx: 520, cy: 298, r: 74, class: "ring a", "stroke-dasharray": "4 10" }, g);
+  el("circle", { cx: 520, cy: 298, r: 86, class: "ring b", "stroke-dasharray": "30 14" }, g);
+  el("circle", { cx: 520, cy: 298, r: 62, class: "body" }, g);
+  const t = el("text", { x: 520, y: 292, "text-anchor": "middle" }, g); t.textContent = "Priority";
+  const t2 = el("text", { x: 520, y: 314, "text-anchor": "middle" }, g); t2.textContent = "engine";
+  const f = el("text", { x: 520, y: 408, "text-anchor": "middle", class: "s" }, g); f.textContent = "T × (0.6L + 0.2S + 0.2R) × z";
+  nodes.eng = { g, cx: 520, cy: 298, x: 458, y: 236, w: 124, h: 124 };
+}
+box("p1", 300, 470, 150, 56, "Bolna AI", "No POP, one time");
+box("p2", 460, 470, 150, 56, "WhatsApp", "3 missed in a row");
+box("p3", 620, 470, 150, 56, "Waiting", "Locked or z = 0", "sky");
+box("list", 648, 252, 160, 92, "Today's list", "Callbacks ≤ 40%");
+const ag = [["A1", 150], ["A2", 228], ["A3", 306], ["AN", 462]];
+ag.forEach(([n, y]) => {
+  const g = el("g", { class: "node" }, N);
+  el("circle", { cx: 900, cy: y, r: 26, class: "body" }, g);
+  const t = el("text", { x: 900, y: y + 6, "text-anchor": "middle" }, g); t.textContent = n;
+  nodes[n] = { g, cx: 900, cy: y };
+});
+{ const t = el("text", { x: 900, y: 392, "text-anchor": "middle", class: "lab", style: "font-size:24px;fill:#8fb3a3" }, N); t.textContent = "⋮"; }
+{ const t = el("text", { x: 900, y: 106, "text-anchor": "middle", class: "lab" }, N); t.textContent = "Agronomist desk"; }
+const lanes = [["fun", "Active funnel", "Re-scored nightly", ""], ["cb", "Callback", "Locked to owner, 7 days", "sky"], ["sen", "Senior agronomist", "Price, trust, demo", "coral"], ["out", "Out of flow", "Not interested, wrong no.", "grey"]];
+lanes.forEach(([id, t, s, c], i) => box(id, 990, 132 + i * 96, 190, 72, t, s, c));
+
+// ---- wires ----
+const paths = {};
+function wire(id, d, cls) { paths[id] = el("path", { d, class: "wire " + (cls || ""), "marker-end": cls === "loop" ? "" : "url(#ah)" }, W); }
+const R = (a, b) => `M${a[0]} ${a[1]} C${(a[0] + b[0]) / 2} ${a[1]} ${(a[0] + b[0]) / 2} ${b[1]} ${b[0]} ${b[1]}`;
+wire("src-db", R([190, 298], [220, 298]));
+wire("db-eng", R([390, 298], [444, 298]));
+wire("eng-list", R([606, 298], [646, 298]));
+wire("eng-p1", `M490 370 C470 420 375 420 375 468`);
+wire("eng-p2", `M520 372 L520 468`);
+wire("eng-p3", `M550 370 C570 420 695 420 695 468`);
+ag.forEach(([n]) => wire("list-" + n, R([808, 298], [872, nodes[n].cy])));
+ag.forEach(([n]) => lanes.forEach(([l]) => wire(n + "-" + l, R([926, nodes[n].cy], [988, nodes[l].cy]))));
+wire("loop-fun", `M1085 132 C1085 40 520 40 520 210`, "loop");
+wire("loop-cb", `M1180 264 C1200 264 1200 600 1140 600 L830 600 Q800 600 800 570 L800 346`, "loop");
+{ const t = el("text", { x: 790, y: 58, "text-anchor": "middle", class: "lab" }, W); t.textContent = "Nightly re-score"; }
+{ const t = el("text", { x: 990, y: 624, "text-anchor": "middle", class: "lab" }, W); t.textContent = "Callback goes straight to its owner's list on the due date"; }
+for (const k in paths) paths[k].len = paths[k].getTotalLength();
+
+// ---- particles ----
+const live = [];
+const COL = { g: "#3ddc84", sky: "#79c6ff", coral: "#ff8f6b", grey: "#8a9b93", w: "#e6f4ec" };
+function emit(pid, n, col, dur, spread) {
+  const p = paths[pid]; if (!p) return;
+  for (let i = 0; i < n; i++) {
+    const c = el("circle", { r: 3.2, fill: COL[col] || col, opacity: 0 }, D);
+    live.push({ c, p, start: now + Math.random() * (spread || 600), dur: dur || 1100 });
+  }
+}
+function tickDots() {
+  for (let i = live.length - 1; i >= 0; i--) {
+    const d = live[i], k = (now - d.start) / d.dur;
+    if (k < 0) continue;
+    if (k >= 1) { d.c.remove(); live.splice(i, 1); continue; }
+    const pt = d.p.getPointAtLength(d.p.len * k);
+    d.c.setAttribute("cx", pt.x); d.c.setAttribute("cy", pt.y);
+    d.c.setAttribute("opacity", k < .1 ? k * 10 : k > .9 ? (1 - k) * 10 : 1);
+  }
+}
+
+// ---- state helpers ----
+const on = (id, v = true) => nodes[id] && nodes[id].g.classList.toggle("on", v);
+const allOff = () => Object.keys(nodes).forEach(k => on(k, false));
+const logEl = $("log");
+function log(msg, cls) {
+  const li = document.createElement("li"); if (cls) li.className = cls;
+  const s = document.createElement("span"); s.textContent = fmt(hour);
+  li.appendChild(s); li.appendChild(document.createTextNode(msg));
+  logEl.appendChild(li); logEl.scrollTop = logEl.scrollHeight;
+  while (logEl.children.length > 60) logEl.firstChild.remove();
+}
+const stepEls = [...document.querySelectorAll("#steps li")];
+function step(k) { stepEls.forEach(li => { if (li.classList.contains("on")) { li.classList.remove("on"); li.classList.add("done"); } if (li.dataset.k === k) li.classList.add("on"); }); }
+function setPhase(b, s) { $("phase").innerHTML = ""; const bb = document.createElement("b"); bb.textContent = b; $("phase").append(bb, s); }
+const fmt = h => { const m = Math.floor((h % 24) * 60); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+
+// ---- timeline: piecewise time so the job and the desk get screen time ----
+const SEG = [[0, 5, 2200], [5, 6, 9000], [6, 9, 1600], [9, 18, 10000], [18, 24, 3200]];
+const DAY = SEG.reduce((a, s) => a + s[2], 0);
+function hourAt(ms) { let t = ms % DAY; for (const [a, b, d] of SEG) { if (t <= d) return a + (b - a) * t / d; t -= d; } return 0; }
+const EVENTS = [
+  [5.0, () => { setPhase("Nightly job", "Running on its own"); step("pull"); on("src"); on("db"); log("Job started. Pulling Barabanki data (99k farmers)", "w"); emit("src-db", 30, "g", 1000, 1400); }],
+  [5.08, () => log("db_agrijunction: keeping active farmers at stages S1–S7")],
+  [5.167, () => { step("unlock"); on("p3"); log("Releasing callback locks past their date or on a second delay", "sky"); emit("loop-cb", 8, "sky", 1600, 900); }],
+  [5.333, () => { step("score"); on("eng"); nodes.eng.g.classList.add("spin"); log("Scoring every unlocked farmer: k, T, L, S, R, z"); emit("db-eng", 34, "g", 900, 1500); }],
+  [5.42, () => log("Tiers set: Call first ≥ 55, Call next ≥ 30")],
+  [5.5, () => { step("route"); on("p1"); on("p2"); log("No POP for crop → Bolna AI, one time"); log("3 missed calls in a row → WhatsApp"); emit("eng-p1", 8, "g", 1000, 700); emit("eng-p2", 8, "g", 1000, 700); emit("eng-p3", 8, "sky", 1000, 700); }],
+  [5.667, () => { step("build"); on("list"); log("Building lists: own callbacks first, max 40% of each day", "sky"); emit("eng-list", 30, "g", 800, 1200); }],
+  [5.75, () => { ag.forEach(([n]) => { on(n); emit("list-" + n, 9, "g", 900, 900); }); log("Fresh priority farmers dealt out equally to A1 … AN"); }],
+  [5.833, () => { step("report"); log("Morning report sent: calls, connected, orders, callbacks due vs done", "w"); }],
+  [5.95, () => { nodes.eng.g.classList.remove("spin"); log("Job finished. Lists ready on every desk", "w"); setPhase("Lists ready", "Waiting for agronomists"); }],
+  [9.0, () => { step("desk"); setPhase("Desk open", "Agronomists calling"); log("Agronomists logged in. Each sees only their own list", "w"); lanes.forEach(([l]) => on(l)); }],
+  [18.0, () => { setPhase("Desk closed", "Outcomes saved"); log("Desk closed. Outcomes, locks and callback dates saved", "w"); }],
+  [21.0, () => { step("loop"); setPhase("Loop", "Feeding tomorrow's run"); log("Saved outcomes queued for tomorrow's 05:00 job"); emit("loop-fun", 22, "g", 2200, 1500); emit("loop-cb", 10, "sky", 2400, 1500); }]
+];
+const OUT = [["fun", "g", "Order placed / undecided / no pickup → active funnel", 5], ["cb", "sky", "Callback → locked to owner, date within 7 days", 4], ["sen", "coral", "Price, trust or demo → senior agronomist", 1], ["out", "grey", "Not interested / wrong number → out of flow", 1]];
+function deskCall() {
+  const a = ag[Math.floor(Math.random() * ag.length)][0];
+  const tot = OUT.reduce((s, o) => s + o[3], 0); let r = Math.random() * tot, o = OUT[0];
+  for (const x of OUT) { if ((r -= x[3]) < 0) { o = x; break; } }
+  emit(a + "-" + o[0], 1, o[1], 900, 0);
+  if (Math.random() < .25) log(a + ": " + o[2], o[1] === "g" ? "" : o[1]);
+}
+
+// ---- loop ----
+let now = 0, t0 = performance.now(), paused = false, pauseAt = 0, hour = 0, fired = new Set(), lastCall = 0, dayN = 0;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function reset() {
+  live.splice(0).forEach(d => d.c.remove()); logEl.innerHTML = ""; allOff(); nodes.eng.g.classList.remove("spin");
+  stepEls.forEach(li => li.classList.remove("on", "done")); fired = new Set(); t0 = performance.now(); setPhase("Night", "Waiting for the nightly job");
+}
+function frame(ts) {
+  if (!paused) {
+    now = ts; const el = ts - t0; const d = Math.floor(el / DAY);
+    if (d !== dayN) { dayN = d; fired = new Set(); stepEls.forEach(li => li.classList.remove("on", "done")); allOff(); log("New day. Loop starts again", "w"); }
+    hour = hourAt(el); $("clock").textContent = fmt(hour);
+    EVENTS.forEach((e, i) => { if (hour >= e[0] && !fired.has(i)) { fired.add(i); e[1](); } });
+    if (hour >= 9 && hour < 18 && ts - lastCall > 140) { lastCall = ts; deskCall(); }
+    tickDots();
+  }
+  requestAnimationFrame(frame);
+}
+if (reduce) {
+  Object.keys(nodes).forEach(k => on(k)); stepEls.forEach(li => li.classList.add("done"));
+  setPhase("Full day", "Motion is off on this device"); $("clock").textContent = "24h";
+  hour = 5; EVENTS.forEach(e => { try { e[1](); } catch (x) {} }); live.splice(0).forEach(d => d.c.remove()); nodes.eng.g.classList.remove("spin");
+  $("play").disabled = true;
+} else requestAnimationFrame(frame);
+
+$("play").addEventListener("click", () => {
+  paused = !paused;
+  if (paused) { pauseAt = performance.now(); } else { const gap = performance.now() - pauseAt; t0 += gap; live.forEach(d => d.start += gap); }
+  $("play").textContent = paused ? "Play" : "Pause"; $("play").setAttribute("aria-pressed", String(!paused));
+});
+$("restart").addEventListener("click", () => { reset(); dayN = 0; paused = false; $("play").textContent = "Pause"; $("play").setAttribute("aria-pressed", "true"); });
+}
+</script>
+</body>
+</html>

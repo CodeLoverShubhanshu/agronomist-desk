@@ -65,6 +65,19 @@ Weather forecast and dark-store stock are the built-in example data, as before. 
 sample Lens records were removed, so uploaded farmers are matched only against the agronomist's own farmers; crop, variety and
 sowing date in the uploaded list create the POP.
 
+## AI Agri Automations (super admin) and the call flow
+- **Super admin login**: set `SUPERADMIN_USERNAME` and `SUPERADMIN_PASSWORD` (12+ characters) in Vercel → Settings → Environment Variables. Not stored in the database.
+  The super admin sees the admin desk exactly as the admin does, plus the **AI Agri Automations** tab (`/api/admin/automation`, read-only: funnel counts,
+  callback locks, priority engine tiers, today's lists as the flow would build them). The super admin can read the team chat but not write in it. Changing the
+  password in Vercel and redeploying signs the super admin out. `/flow` is the animated flow.
+- **Callback flow** (`lib/callback-rules.js`, same numbers as `CBR` in `public/desk.html`): 1 · lock: a callback stays with the agronomist who logged it, date at most
+  7 days ahead · 3 · daily list: due callbacks come first, at most 40% of the agronomist's call target, the rest roll to tomorrow, oldest first · 4 · expiry: asking
+  for a callback again a 2nd time (3rd callback in a row), or the date gone (not called within 3 days after it), lets go of the lock → active funnel.
+- **Undecided**: back in the active funnel (buys from local shop, already sown, call cut, wait for next stage, already bought), to the senior agronomist / BSO
+  (price feels high, trust issue, needs demo), or out of the flow (no reason given, not interested, asked not to call, not a farmer).
+- **Not connected**: busy / no answer → next day only (no same-day reschedule), try 2–3 times; not reachable (wrong number, number not in use) → out of the flow.
+- Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
+
 ## Files
 ```
 public/index.html   sign-in page

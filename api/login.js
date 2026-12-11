@@ -1,11 +1,14 @@
 const { query, audit } = require('../lib/db');
-const { checkPassword, setSession, send, readBody, publicUser, route } = require('../lib/auth');
+const { checkSuper, checkPassword, setSession, send, readBody, publicUser, route } = require('../lib/auth');
 
 module.exports = route(async (req, res) => {
   if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
   const b = await readBody(req);
   const username = String(b.username || '').trim().toLowerCase(), password = String(b.password || '');
   if (!username || !password) return send(res, 400, { error: 'Enter your username and password.' });
+  const sup = checkSuper(username, password);
+  if (sup) { setSession(req, res, sup); return send(res, 200, { user: publicUser(sup), go: '/admin' }) }
+  if (sup === false) { await new Promise(r => setTimeout(r, 800)); return send(res, 401, { error: 'Wrong username or password.' }) }
   const { rows } = await query(`SELECT * FROM users WHERE username = $1`, [username]);
   const u = rows[0];
   if (u && u.locked_until && new Date(u.locked_until) > new Date()) {

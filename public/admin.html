@@ -584,15 +584,88 @@ function clrCsv(P) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `gramik-callbacks-pending-${TODAY}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
 }
 
+/* ---------- AI Agri Automations (super admin only, read-only) ---------- */
+let AUTO = null, AUTO_BUSY = false, AUTO_ERR = '';
+async function loadAuto() { AUTO_BUSY = true; AUTO_ERR = ''; render();
+  try { AUTO = await api('/api/admin/automation') } catch (e) { AUTO_ERR = e.message } AUTO_BUSY = false; render() }
+const cbFlowSvg = () => `<svg viewBox="0 0 760 470" role="img" aria-label="Callback flow: lock, daily list, expiry" style="width:100%;max-width:860px;display:block;margin:6px auto 0;font-family:var(--body)">
+ <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#8A968F" stroke-width="1.6"/></marker></defs>
+ <g font-size="14" text-anchor="middle">
+  <rect x="250" y="10" width="260" height="54" rx="10" fill="#fff" stroke="#DFE6E2"/><text x="380" y="34" font-weight="600" fill="#1D2A24">Callback logged</text><text x="380" y="53" font-size="12.5" fill="#61706A">Agronomist A3, farmer Ramesh</text>
+  <path d="M380 64V86" stroke="#8A968F" marker-end="url(#ah)"/>
+  <rect x="250" y="90" width="260" height="54" rx="10" fill="#F3EFFC" stroke="#5B3FB0"/><text x="380" y="114" font-weight="600" fill="#3E2A86">1 · Lock farmer</text><text x="380" y="133" font-size="12.5" fill="#5B3FB0">Owner A3 · date ≤ 7 days</text>
+  <path d="M510 117H548" stroke="#8A968F" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+  <rect x="552" y="90" width="190" height="54" rx="10" fill="#fff" stroke="#DFE6E2"/><text x="647" y="114" font-weight="600" fill="#1D2A24">Morning run</text><text x="647" y="133" font-size="12.5" fill="#61706A">Skips locked farmers</text>
+  <path d="M380 144V170" stroke="#8A968F" marker-end="url(#ah)"/><text x="430" y="162" font-size="12" fill="#61706A">on due date</text>
+  <rect x="20" y="174" width="720" height="128" rx="14" fill="#E4F1E9" stroke="#3E8E5E"/><text x="40" y="198" text-anchor="start" font-weight="600" fill="#1F4A35">3 · A3's daily list (70 calls)</text>
+  <rect x="40" y="210" width="320" height="48" rx="9" fill="#fff" stroke="#3E8E5E"/><text x="200" y="231" font-weight="600" fill="#1F4A35">Callbacks due today</text><text x="200" y="249" font-size="12.5" fill="#2B5E45">First, max 28 slots (40%)</text>
+  <rect x="400" y="210" width="320" height="48" rx="9" fill="#fff" stroke="#3E8E5E"/><text x="560" y="231" font-weight="600" fill="#1F4A35">Fresh priority farmers</text><text x="560" y="249" font-size="12.5" fill="#2B5E45">Remaining 42+ slots</text>
+  <rect x="40" y="266" width="320" height="28" rx="8" fill="#fff" stroke="#DFE6E2"/><text x="200" y="285" font-size="12.5" fill="#61706A">Over 28 → tomorrow, oldest first</text>
+  <path d="M380 302V326" stroke="#8A968F" marker-end="url(#ah)"/>
+  <rect x="260" y="330" width="240" height="40" rx="10" fill="#fff" stroke="#DFE6E2"/><text x="380" y="355" font-weight="600" fill="#1D2A24">Callback call to Ramesh</text>
+  <path d="M380 370V384M130 384H630M130 384V398M380 384V398M630 384V398" fill="none" stroke="#8A968F"/>
+  <rect x="20" y="402" width="220" height="62" rx="10" fill="#fff" stroke="#DFE6E2"/><text x="130" y="423" font-weight="600" fill="#1D2A24">Final answer</text><text x="130" y="440" font-size="12" fill="#61706A">Order, no, out, etc.</text><text x="130" y="456" font-size="12" fill="#61706A">Lock off, normal lane</text>
+  <rect x="270" y="402" width="220" height="62" rx="10" fill="#F3EFFC" stroke="#5B3FB0"/><text x="380" y="423" font-weight="600" fill="#3E2A86">Asks again (1st time)</text><text x="380" y="440" font-size="12" fill="#5B3FB0">New date ≤ 7 days</text><text x="380" y="456" font-size="12" fill="#5B3FB0">↻ back to 1 · Lock</text>
+  <rect x="520" y="402" width="220" height="62" rx="10" fill="#FCEBEC" stroke="#C9353A"/><text x="630" y="423" font-weight="600" fill="#8E2226">4 · Expiry</text><text x="630" y="440" font-size="12" fill="#A42B30">2nd callback or date gone</text><text x="630" y="456" font-size="12" fill="#A42B30">Lock off → active funnel</text>
+ </g></svg>`;
+function vAuto() {
+  if (!DATA.me.superadmin) return `<section class="card" style="margin-top:14px"><h2>Not available</h2><p>Only the super admin sees AI Agri Automations.</p></section>`;
+  if (!AUTO && !AUTO_BUSY && !AUTO_ERR) setTimeout(loadAuto, 0);
+  const A = AUTO, n = v => Number(v || 0).toLocaleString('en-IN'), pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const top = `<div class="head"><div><h1>AI Agri Automations</h1><p>Super admin view of the automated call flow over every agronomist desk${A ? ' · ' + esc(A.today) : ''} · read-only, nothing on the desks is changed</p></div>
+    <div class="acts"><a class="btn ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated flow</a><button class="btn" type="button" data-autoref${AUTO_BUSY ? ' disabled' : ''}>${AUTO_BUSY ? 'Loading…' : 'Refresh'}</button></div></div>`;
+  if (AUTO_ERR) return top + `<section class="card" style="margin-top:14px"><h2>Could not load</h2><p>${esc(AUTO_ERR)}</p></section>`;
+  if (!A) return top + `<section class="card" style="margin-top:14px"><p>Reading every desk…</p></section>`;
+  const T = A.totals, D = A.detail, L = Object.fromEntries(A.lanes);
+  const kpi = (cls, lab, v, sub) => `<div class="kpi ${cls}"><span>${lab}</span><b class="num">${n(v)}</b><small>${sub}</small></div>`;
+  const laneRows = [
+    ['active', 'Active funnel', 'Callable farmers: in a call list, ordered, or released from a callback. Re-scored by the priority engine every morning.', `${n(D.expired)} callbacks with the date gone · ${n(D.released)} released after a 2nd callback ask`],
+    ['undecided', 'Undecided · back in funnel', 'Buys from local shop, already sown, call cut, wait for next stage, already bought: back in the queue after the days chosen.', ''],
+    ['callback', 'Callback · locked', 'Locked to the agronomist who logged it, date ≤ 7 days. Due ones come first on their list, max 40% of the day.', `${n(D.dueToday)} due today · ${n(D.shownToday)} on today's lists · ${n(D.rolled)} roll to tomorrow · ${n(D.futureCallbacks)} booked later`],
+    ['senior', 'Senior check (BSO)', 'Price feels high, trust issue, needs demo: handled by the senior agronomist, then back in the active funnel.', ''],
+    ['out', 'Out of flow (closed)', 'Not interested, asked not to call, not a farmer, no reason given; wrong number or number not in use.', `${n(D.notInterested)} not interested · ${n(D.notReachableOut)} not reachable`]];
+  const ag = A.agronomists, sumL = k => ag.reduce((t, a) => t + a.lanes[k], 0);
+  return top + `
+  <div class="kpis" style="margin-top:14px">
+    ${kpi('b', 'Farmers in the flow', T.farmers, n(D.onDesks) + ' desk records (a farmer on 2 desks counts once)')}
+    ${kpi('g', 'Active funnel', T.active + T.undecided, pc(T.active + T.undecided, T.farmers) + ' of farmers · ' + n(T.undecided) + ' undecided back')}
+    ${kpi('v', 'Callbacks locked', T.callback, n(D.dueToday) + ' due today · ' + n(D.rolled) + ' roll over')}
+    ${kpi('w', 'Senior check (BSO)', T.senior, 'price, trust or demo')}
+    ${kpi('r', 'Out of flow (closed)', T.out, n(D.notInterested) + ' not interested · ' + n(D.notReachableOut) + ' not reachable')}
+    ${kpi('g', 'Farmers who ordered', T.ordered, pc(T.ordered, T.farmers) + ' of farmers')}
+  </div>
+  <section class="card" style="margin-top:14px"><h2>Funnel <small>where every farmer is now · each farmer counted once, in the lane that wins</small></h2>
+   <div class="tw"><table><thead><tr><th>Lane</th><th class="n">Farmers</th><th class="n">Share</th><th>Rule</th><th>Detail</th></tr></thead><tbody>
+   ${laneRows.map(([k, l, r, d]) => `<tr><td><b>${l}</b></td><td class="n num"><b>${n(T[k])}</b></td><td class="n num">${pc(T[k], T.farmers)}</td><td class="rm">${r}</td><td class="rm">${d}</td></tr>`).join('')}
+   <tr><td><b>Total</b></td><td class="n num"><b>${n(T.farmers)}</b></td><td class="n num">100%</td><td></td><td></td></tr></tbody></table></div></section>
+  <section class="card" style="margin-top:14px"><h2>Callback flow <small>lock · cap · expiry, as the desks now run it</small></h2>${cbFlowSvg()}
+   <p class="rm" style="margin:8px 0 0">Rules: date at most ${A.rules.CB_MAX_DAYS} days ahead · callbacks at most ${Math.round(A.rules.CB_SHARE * 100)}% of the day's target · the ${A.rules.CB_MAX_IN_ROW + 1}rd callback in a row releases the farmer · a callback not called within ${A.rules.CB_EXPIRE_DAYS} days after its date releases the farmer (room for the roll-over) · busy: next day only, 2–3 tries · not reachable: out of the flow.</p></section>
+  <section class="card" style="margin-top:14px"><h2>By agronomist <small>desk records · callbacks due today against the 40% cap</small></h2>
+   <div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Farmers</th><th class="n">Active</th><th class="n">Undecided back</th><th class="n">Callback locked</th><th class="n">Senior (BSO)</th><th class="n">Out</th><th class="n">Ordered</th><th class="n">Due today</th><th class="n">Cap</th><th class="n">Roll over</th><th class="n">Date gone</th><th>Last saved</th></tr></thead><tbody>
+   ${ag.map(a => `<tr${a.active ? '' : ' style="opacity:.55"'}><td><b>${esc(a.name)}</b>${a.active ? '' : ' <span class="rm">off</span>'}</td><td class="n num">${n(a.farmers)}</td><td class="n num">${n(a.lanes.active)}</td><td class="n num">${n(a.lanes.undecided)}</td><td class="n num">${n(a.lanes.callback)}</td><td class="n num">${n(a.lanes.senior)}</td><td class="n num">${n(a.lanes.out)}</td><td class="n num">${n(a.ordered)}</td><td class="n num">${n(a.dueToday)}</td><td class="n num">${a.cap}</td><td class="n num">${a.rolled ? '<b style="color:var(--warm)">' + n(a.rolled) + '</b>' : 0}</td><td class="n num">${n(a.expired)}</td><td class="rm">${a.saved ? new Date(a.saved).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '–'}</td></tr>`).join('')}
+   <tr><td><b>Total</b></td><td class="n num"><b>${n(D.onDesks)}</b></td><td class="n num">${n(sumL('active'))}</td><td class="n num">${n(sumL('undecided'))}</td><td class="n num">${n(sumL('callback'))}</td><td class="n num">${n(sumL('senior'))}</td><td class="n num">${n(sumL('out'))}</td><td class="n num">${n(ag.reduce((t, a) => t + a.ordered, 0))}</td><td class="n num">${n(D.dueToday)}</td><td></td><td class="n num">${n(D.rolled)}</td><td class="n num">${n(D.expired)}</td><td></td></tr></tbody></table></div></section>
+  <section class="card" style="margin-top:14px"><h2>By list source <small>BSO, referral, no-POP and the other list sources</small></h2>
+   <div class="tw"><table><thead><tr><th>Source</th><th class="n">Farmers</th><th class="n">Active</th><th class="n">Undecided back</th><th class="n">Callback</th><th class="n">Senior (BSO)</th><th class="n">Out</th></tr></thead><tbody>
+   ${A.sources.map(s => `<tr><td>${esc(s.name)}</td><td class="n num"><b>${n(s.total)}</b></td><td class="n num">${n(s.active)}</td><td class="n num">${n(s.undecided)}</td><td class="n num">${n(s.callback)}</td><td class="n num">${n(s.senior)}</td><td class="n num">${n(s.out)}</td></tr>`).join('')}</tbody></table></div></section>
+  <section class="card" style="margin-top:14px"><h2>Priority engine <small>active funnel scored with T × (0.6·L + 0.2·S + 0.2·R) × z · missed calls never move anyone to WhatsApp</small></h2>
+   <div class="kpis">${kpi('g', 'Call first', A.engine.tiers['Call first'], 'priority ≥ 55')}${kpi('b', 'Call next', A.engine.tiers['Call next'], 'priority ≥ 30')}${kpi('w', 'Capacity only', A.engine.tiers['Capacity only'], 'only if time is left')}${kpi('', 'Skip today', A.engine.tiers.Skip, 'ordered or called recently, or no stage ahead')}${kpi('v', 'No POP → Bolna AI', A.engine.noPop, 'crop missing or not in POP data')}</div></section>
+  <section class="card" style="margin-top:14px"><h2>Today's lists, as the flow builds them <small>preview only · nothing is uploaded</small></h2>
+   <div class="tw"><table><thead><tr><th>Agronomist</th><th class="n">Target</th><th class="n">Callbacks (cap)</th><th class="n">Roll to tomorrow</th><th class="n">Fresh slots</th><th class="n">Fresh priority farmers</th></tr></thead><tbody>
+   ${A.plan.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="n num">${p.target}</td><td class="n num">${p.callbacks} <span class="rm">/ ${p.cap}</span></td><td class="n num">${p.rolled}</td><td class="n num">${p.freshSlots}</td><td class="n num">${p.fresh}</td></tr>`).join('')}</tbody></table></div>
+   <p class="rm" style="margin:8px 0 0">${n(A.engine.pool)} Call first / Call next farmers available, dealt in turns so every agronomist gets the same mix.</p></section>
+  ${A.engine.top.length ? `<section class="card" style="margin-top:14px"><h2>Top priority farmers <small>first ${A.engine.top.length}</small></h2><div class="tw"><table><thead><tr><th>Farmer</th><th>Agronomist</th><th>Crop</th><th>Next stage</th><th class="n">Priority</th><th>Tier</th></tr></thead><tbody>
+   ${A.engine.top.map(x => `<tr><td>${esc(x.name || x.id)}</td><td>${esc(x.ag)}</td><td>${esc(x.crop || '–')}</td><td class="rm">${esc(x.next || '–')}${x.k != null ? ' · in ' + x.k + ' d' : ''}</td><td class="n num">${x.priority}</td><td>${chip(x.tier === 'Call first' ? 'ok' : 'blue', x.tier)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+}
+
 /* ---------- render + events ---------- */
 function render() {
   if (!DATA) return;
   $('today').textContent = new Date().toLocaleDateString('en-IN', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
   $('who').textContent = DATA.me.name;
   const badge = {team: USERS.filter(u => u.role === 'agronomist' && u.active).length, callbacks: AGS().reduce((t, a) => t + (liveQ(a).overdue || 0), 0), chat: window.GDChat ? GDChat.unread() : 0};
-  $('tabs').innerHTML = TABS.map(([k, l]) => `<button class="tab" type="button" data-tab="${k}"${VIEW === k ? ' aria-current="page"' : ''}>${l}${badge[k] ? `<b>${badge[k]}</b>` : ''}</button>`).join('');
+  $('tabs').innerHTML = (DATA.me.superadmin ? [...TABS, ['auto', 'AI Agri Automations']] : TABS).map(([k, l]) => `<button class="tab" type="button" data-tab="${k}"${VIEW === k ? ' aria-current="page"' : ''}>${l}${badge[k] ? `<b>${badge[k]}</b>` : ''}</button>`).join('');
   const y = window.scrollY, foc = document.activeElement && document.activeElement.id, pos = foc === 'q' ? document.activeElement.selectionStart : null;
-  $('view').innerHTML = ({overview: vOverview, calls: vCalls, orders: vOrders, farmers: vFarmers, lists: vLists, callbacks: vCallbacks, team: vTeam, chat: () => '<section class="card" id="chatroot" style="margin-top:14px"></section>'})[VIEW]();
+  $('view').innerHTML = ({overview: vOverview, calls: vCalls, orders: vOrders, farmers: vFarmers, lists: vLists, callbacks: vCallbacks, team: vTeam, auto: vAuto, chat: () => '<section class="card" id="chatroot" style="margin-top:14px"></section>'})[VIEW]();
   if (window.GDChat) { if (VIEW === 'chat') GDChat.mount($('chatroot')); else GDChat.unmount() }
   if (foc === 'q' && $('q')) { $('q').focus(); try { $('q').setSelectionRange(pos, pos) } catch (e) {} window.scrollTo(0, y) }
 }
@@ -612,6 +685,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-tab]'); if (!t) return;
   if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = new Set(); DOPEN = false; FD = {k: 'call', p: '', from: '', to: ''}; MSG = null; render(); window.scrollTo(0, 0); return }
   if (t.dataset.per) { PER = t.dataset.per; return render() }
+  if (t.hasAttribute('data-autoref')) return loadAuto();
   if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
   if (t.dataset.csv) return csv(t.dataset.csv);
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();

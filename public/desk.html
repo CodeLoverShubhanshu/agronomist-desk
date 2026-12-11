@@ -1299,6 +1299,14 @@ const DAY = 864e5, iso = d => d.toISOString().slice(0, 10);
 const NOW = new Date(), TODAY = iso(new Date(Date.UTC(NOW.getFullYear(), NOW.getMonth(), NOW.getDate())));
 const diff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const addDays = (s, n) => iso(new Date(Date.parse(s) + n * DAY));
+/* AI Agri Automations call flow (same numbers in lib/callback-rules.js):
+   1 lock: a callback stays with the agronomist who logged it, its date at most 7 days ahead.
+   3 daily list: callbacks due come first, at most 40% of the day's target (28 of 70); the rest roll to tomorrow, oldest first.
+   4 expiry: asking for a callback again a 2nd time (3rd callback in a row) or the date gone (not called within 3 days after it) lets go of the lock → active funnel.
+   Undecided: back in the active funnel, to the senior agronomist (BSO), or out of the flow, by reason. Busy: next day only. Not reachable: out of the flow. */
+const CBR = {maxDays: 7, share: 0.4, maxInRow: 2, expireDays: 3};
+const UND_FUNNEL = ['Buys from local shop', 'Already sown', 'Call cut', 'Wait for next stage', 'Already bought', 'Other'], UND_SENIOR = ['Price feels high', 'Trust issue', 'Needs demo'], UND_OUT = ['No reason given', 'Not interested', 'Asked not to call', 'Not a farmer'];
+const UNR_REASONS = ['Wrong number', 'Number not in use', 'Not reachable'];
 const dt = s => new Date(s + 'T00:00:00Z');
 const fmt = s => s ? dt(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', timeZone: 'UTC'}) : '';
 const fmtHi = s => dt(s).toLocaleDateString('hi-IN', {day: 'numeric', month: 'long', timeZone: 'UTC'});
@@ -1589,8 +1597,13 @@ function refit(id) { const i = F.findIndex(f => f.id === id), f = prepFarmer(SRC
 const stageLine = f => !f.b ? `${f.cropName} · ${f.stageEn}` : `${f.cropName} · ${f.b.stage.das != null && f.b.stage.das >= 0 ? 'day ' + f.b.stage.das + ' · ' : ''}${f.stageEn}`;
 
 /* ================= follow-ups ================= */
-function allFup() { return [...OPS.FUP, ...S.newFup].map(x => Object.assign({}, x, x.due ? {} : {due: addDays(TODAY, x.dueIn || 0)}, S.fup[x.id] || {})).filter(x => x.status !== 'done' && FM[x.f]).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0) }
+function allFup() { return [...OPS.FUP, ...S.newFup].map(x => Object.assign({}, x, x.due ? {} : {due: addDays(TODAY, x.dueIn || 0)}, S.fup[x.id] || {})).filter(x => x.status !== 'done' && FM[x.f] && x.due >= addDays(TODAY, -CBR.expireDays)).sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0) }
 const fupOf = id => allFup().filter(x => x.f === id);
+/* daily cap: callbacks due today, oldest first, up to 40% of the day's target; the rest roll to tomorrow */
+const cbCap = () => Math.max(1, Math.floor(((ME.target || {}).calls || 40) * CBR.share));
+const dueAll = () => allFup().filter(x => x.due <= TODAY);
+const dueFup = () => dueAll().sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : (a.time || '99') < (b.time || '99') ? -1 : 1).slice(0, cbCap());
+const rolledN = () => Math.max(0, dueAll().length - cbCap());
 
 /* ================= callback reminders ================= */
 /* A callback saved with "Notify me" pops up on the desk at its time (and as a browser notification when allowed). */
@@ -1875,11 +1888,11 @@ function callQueue() {
   const later = new Map(); fu.filter(x => x.due > TODAY).forEach(x => { if (!later.has(x.f) || x.due < later.get(x.f).due) later.set(x.f, x) });
   S.log.filter(l => l.d === TODAY && ['Call', 'Visit'].includes(l.ch) && l.out === 'Not reachable' && later.has(l.f) && !fu.some(x => x.f === l.f && x.due <= TODAY)).forEach(l => { const f = FM[l.f], x = later.get(l.f);
     if (f && !done.has(f.id)) { done.add(f.id); put(f, {pri: 'med', st: 'done', status: 'Call again ' + fmt(x.due) + (x.time ? ', ' + x.time : ''), purpose: l.note, last: 'Today' + (l.at ? ', ' + l.at : '')}) } });
-  fu.filter(x => x.due <= TODAY).forEach(x => { const f = FM[x.f], late = x.due < TODAY, n = -diff(TODAY, x.due);
+  dueFup().forEach(x => { const f = FM[x.f], late = x.due < TODAY, n = -diff(TODAY, x.due);
     put(f, {pri: late || x.time ? 'high' : 'med', st: 'callback', status: 'Callback', sub: x.time ? x.time : late ? n + (n === 1 ? ' day' : ' days') + ' overdue' : 'Today', late, purpose: x.why, fu: x}) });
   const calledSince = (fid, d) => S.log.some(l => l.f === fid && l.d >= d && l.d < TODAY && ['Call', 'Visit'].includes(l.ch) && l.out !== 'Not reachable');
   S.undecided.filter(u => !u.ni && u.back && u.back <= TODAY && !u.closed).forEach(u => { const f = FM[u.f]; if (!f || calledSince(u.f, u.back) || (later.has(u.f) && !rows.has(u.f))) return;
-    put(f, {pri: 'med', st: 'list', status: 'From list', up: 'Call loop', sub: 'Undecided on ' + fmt(u.at), purpose: 'Undecided last time' + (u.note ? ': ' + u.note : '') + '. Ask again.'}) });
+    put(f, {pri: 'med', st: 'list', status: 'From list', up: 'Call loop', sub: 'Undecided on ' + fmt(u.at), purpose: (u.senior ? 'Senior agronomist (BSO) check · ' : '') + 'Undecided last time' + (u.note ? ': ' + u.note : '') + '. Ask again.'}) });
   const notInt = new Set(S.undecided.filter(u => u.ni && !u.closed).map(u => u.f)); /* Not interested: never back in the queue, also not from a later list */
   S.uploads.filter(u => !u.removed && !u.info).forEach(u => u.rows.forEach(x => { const f = FM[x.fid]; if (!f || notInt.has(x.fid) || calledSince(x.fid, u.at.slice(0, 10)) || (later.has(x.fid) && !rows.has(x.fid))) return;
     const ex = rows.get(f.id); if (ex) { if (ex.st !== 'done') { ex.up = ex.up || u.name; if (x.pri === 'high') ex.pri = 'high' } return }
@@ -1958,7 +1971,7 @@ function vToday() {
   const dayLbl = d => d === 'all' ? 'All days' : d === TODAY ? 'Today' : d === addDays(TODAY, -1) ? 'Yesterday' : wkd(d) + ' ' + fmt(d);
   const SECS = QTAB === 'done' ? [['', Q.filter(r => r.st === 'done')]] : QTAB === 'callback' ? [['', cbRows]]
     : QTAB === 'list' ? [[QDAY === 'all' ? 'Call lists · all days' : 'Call list · ' + dayLbl(QDAY), dayRows], ['Pending calls · from earlier lists, call after the list above', pendRows]]
-    : [[QDAY === 'all' ? 'Call lists · all days' : 'Call list · ' + dayLbl(QDAY), dayRows], ['Callbacks', cbRows], ['Pending calls · from earlier lists, call last', pendRows]];
+    : [[QDAY === 'all' ? 'Call lists · all days' : 'Call list · ' + dayLbl(QDAY), dayRows], ['Callbacks' + (rolledN() ? ' · ' + rolledN() + ' more roll to tomorrow (daily cap ' + cbCap() + ')' : ''), cbRows], ['Pending calls · from earlier lists, call last', pendRows]];
   const showQ = SECS.flatMap(x => x[1]);
   if (!QSEL || !Q.some(r => r.f.id === QSEL)) QSEL = (showQ[0] || open[0] || Q[0] || {f: {}}).f.id;
   const sel = Q.find(r => r.f.id === QSEL);
@@ -3392,8 +3405,8 @@ const upOf = id => S.uploads.filter(u => !u.info && u.rows.some(x => x.fid === i
 let OUT = null;
 const OKIND = [['order', 'Order placed', 'Goes to Orders · service team handles delivery'], ['callback', 'Callback', 'Comes back to you on the date you set'], ['undecided', 'Undecided', 'Closed now · back in the call queue after a few days']];
 const OREASONS = {
-  callback: ['Not ordered yet', 'Needs a product (add below)', 'Wants time to think', 'Busy, asked to call later', 'Discussing with family', 'Waiting for the next crop stage', 'Waiting for money / payment', 'Wants price or product details', 'Product out of stock', 'Other'],
-  undecided: ['Price feels high', 'Buys from the local shop', 'Not sure the product will work', 'Will decide after seeing the crop', 'Money not available now', 'Needs family approval', 'Other']};
+  callback: ['Not ordered yet (will order)', 'Needs a product (add below)', 'Need time to think / tell later', 'Busy, call later', 'Family approval', 'Waiting for money', 'Want product details', 'Product out of stock', 'Farmer not available', 'Decide after seeing crop', 'Other'],
+  undecided: [...UND_FUNNEL, ...UND_SENIOR, ...UND_OUT]};
 /* Not connected → Not interested: closed, never back in the call queue */
 const NI_REASONS = ['Price feels high', 'Buys from the local shop', 'Already bought elsewhere', 'Does not trust new products', 'No crop / not farming now', 'Not the decision maker', 'Wrong number / not a farmer', 'Other'];
 /* callback calendar: how many callbacks are already set on each date */
@@ -3403,7 +3416,7 @@ const loadCls = n => !n ? '' : n <= 3 ? 'l1' : n <= 5 ? 'l2' : 'l3';
 function calGrid(month, sel, act, from) {
   const [y, mo] = month.split('-').map(Number), first = new Date(Date.UTC(y, mo - 1, 1)), days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), lead = (first.getUTCDay() + 6) % 7, L = cbLoad();
   const cells = []; for (let i = 0; i < lead; i++) cells.push('<span class="cd pad"></span>');
-  for (let d = 1; d <= days; d++) { const k = `${month}-${String(d).padStart(2, '0')}`, ov = k === TODAY ? cbOver() : 0, n = (L[k] || 0) + ov, past = k < TODAY;
+  for (let d = 1; d <= days; d++) { const k = `${month}-${String(d).padStart(2, '0')}`, ov = k === TODAY ? cbOver() : 0, n = (L[k] || 0) + ov, past = k < TODAY || k > addDays(TODAY, CBR.maxDays);
     cells.push(`<button type="button" class="cd ${loadCls(n)}${k === sel ? ' sel' : ''}${k === TODAY ? ' tdy' : ''}${k === from ? ' from' : ''}" data-act="${act}" data-d="${k}"${past ? ' disabled' : ''} aria-pressed="${k === sel}" aria-label="${fmt(k)}: ${n} callback${n === 1 ? '' : 's'}${ov ? ', ' + ov + ' overdue' : ''}"><b>${d}</b><span>${ov ? (n - ov) + '+' + ov : n || ''}</span></button>`) }
   const title = first.toLocaleDateString('en-IN', {month: 'long', year: 'numeric', timeZone: 'UTC'}), canBack = month > TODAY.slice(0, 7);
   return `<div class="cal"><div class="calh"><button type="button" class="btn ghost sm" data-act="calm" data-d="-1"${canBack ? '' : ' disabled'} aria-label="Previous month">‹</button><b>${title}</b><button type="button" class="btn ghost sm" data-act="calm" data-d="1" aria-label="Next month">›</button></div>
@@ -3428,6 +3441,7 @@ function renderResched() {
 }
 function confirmResched() {
   const x = allFup().find(z => z.id === RS.id), t = $('rs-time') ? $('rs-time').value.replace(/ · booked$/, '') : RS.time, from = x.due, to = RS.sel;
+  if (to > addDays(TODAY, CBR.maxDays)) return toast('A callback can be at most ' + CBR.maxDays + ' days ahead');
   S.fup[x.id] = Object.assign(S.fup[x.id] || {}, {due: to, time: t, moved: (x.moved || 0) + 1, lastWhy: 'Rescheduled'}); save();
   const L = cbLoad(); RS = null; renderResched(); rerender();
   toast(from === to ? 'Time updated · ' + fmt(to) + (t ? ', ' + t : '') : `Moved to ${fmt(to)}${t ? ', ' + t : ''} · ${fmt(from)} now ${L[from] || 0}, ${fmt(to)} now ${L[to] || 0}`);
@@ -3460,21 +3474,22 @@ function renderOutcome() {
         <label class="ck ntf"><input type="checkbox" id="o-cbnotify"${o.cbNotify ? ' checked' : ''}${o.cbTime ? '' : ' disabled'}> ${o.cbTime ? 'Notify me at ' + esc(o.cbTime) + ' on ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + ' (a reminder pops up on the desk)' : 'Notify me (pick a time first)'}</label>
         <label class="field"><span>What to talk about next time</span><input type="text" id="o-cbw" value="${esc(o.cbWhy)}"></label></div></div>
       ${needBox(o)}`
-    : o.kind === 'undecided' && o.topic === 'Not interested' ? `<p class="note">Not interested: this farmer will <b>not</b> come back into the call queue. They are listed under Undecided as Not interested.</p>`
-    : o.kind === 'undecided' ? `<div class="form"><label class="field"><span>Back in the call queue after</span><select id="o-back">${[2, 3, 5, 7, 14].map(n => `<option value="${n}"${+o.back === n ? ' selected' : ''}>${n} days (${fmt(addDays(TODAY, n))})</option>`).join('')}</select></label></div>` : '';
-  const why = reasons.length ? `<div class="form"><label class="field"><span>${o.kind === 'callback' ? 'Reason for callback' : 'Why undecided'}</span><select id="o-topic">${reasons.map(t => `<option${t === o.topic ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    : o.kind === 'undecided' && UND_OUT.includes(o.topic) ? `<p class="note">${esc(o.topic)}: out of the flow. This farmer will <b>not</b> come back into the call queue. They are listed under Undecided as Not interested.</p>`
+    : o.kind === 'undecided' ? `${UND_SENIOR.includes(o.topic) ? '<p class="note">Handled by the senior agronomist (BSO), then back in the active farmers funnel.</p>' : '<p class="note ok2">Back in the active farmers funnel.</p>'}<div class="form"><label class="field"><span>Back in the call queue after</span><select id="o-back">${[2, 3, 5, 7, 14].map(n => `<option value="${n}"${+o.back === n ? ' selected' : ''}>${n} days (${fmt(addDays(TODAY, n))})</option>`).join('')}</select></label></div>` : '';
+  const why = reasons.length ? `<div class="form"><label class="field"><span>${o.kind === 'callback' ? 'Reason for callback' : 'Why undecided'}</span><select id="o-topic">${o.kind === 'undecided' ? [['Back in active farmers funnel', UND_FUNNEL], ['Senior agronomist (BSO)', UND_SENIOR], ['Out of the flow', UND_OUT]].map(([g, L]) => `<optgroup label="${g}">${L.map(t => `<option${t === o.topic ? ' selected' : ''}>${t}</option>`).join('')}</optgroup>`).join('') : reasons.map(t => `<option${t === o.topic ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
      <label class="field wide"><span>What was discussed</span><textarea id="o-note" placeholder="What the farmer said">${esc(o.note)}</textarea></label></div>` : '';
   if (o.busy) { el.innerHTML = busyPanel(o, f); el.hidden = false; $('scrim').hidden = false; return }
   const modes = `<div class="omodes" role="tablist" aria-label="Was the farmer reached">${[['nc', 'Not connected', 'Busy, no answer, or not interested'], ['c', 'Connected', 'Order, callback or undecided']].map(([k, l, d]) => `<button type="button" role="tab" class="omode ${k}" data-act="omode" data-k="${k}" aria-selected="${o.mode === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`;
   const head = `<div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(fullPh(f.phone))}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>`;
   if (o.mode !== 'c') {
-    const NCK = [['busy', 'Not reachable / busy', 'Goes to Callbacks · call again at the time you pick'], ['ni', 'Not interested', 'Closed · will not come back into the call queue']];
+    const NCK = [['busy', 'Busy / no answer', 'Call again from tomorrow · try 2–3 times'], ['unr', 'Not reachable', 'Wrong number or number not in use · out of the flow'], ['ni', 'Not interested', 'Closed · will not come back into the call queue']];
+    const NIL = o.nck === 'unr' ? UNR_REASONS : NI_REASONS; if (o.nck !== 'busy' && !NIL.includes(o.niWhy)) o.niWhy = NIL[0];
     el.innerHTML = `<div class="upin">${head}${modes}
      <section class="osec"><div class="okinds nck" role="radiogroup" aria-label="Not connected">${NCK.map(([k, l, d]) => `<button type="button" role="radio" class="okind ${k}" data-act="onck" data-k="${k}" aria-checked="${o.nck === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div></section>
-     ${o.nck === 'ni' ? `<section class="osec"><h4>Why not interested</h4><div class="chips bwhy">${NI_REASONS.map(w => `<button type="button" class="chipb" data-act="oniwhy" data-k="${esc(w)}" aria-pressed="${o.niWhy === w}">${esc(w)}</button>`).join('')}</div>
+     ${o.nck !== 'busy' ? `<section class="osec"><h4>${o.nck === 'unr' ? 'What happened' : 'Why not interested'}</h4><div class="chips bwhy">${NIL.map(w => `<button type="button" class="chipb" data-act="oniwhy" data-k="${esc(w)}" aria-pressed="${o.niWhy === w}">${esc(w)}</button>`).join('')}</div>
        <div class="form" style="margin-top:8px"><label class="field wide"><span>What the farmer said (optional)</span><textarea id="o-ninote" placeholder="Reason in the farmer's words">${esc(o.niNote)}</textarea></label></div>
-       <p class="rm" style="margin:6px 0 0">${esc(f.short)} is listed under Undecided as Not interested and is not called again. No rating needed.</p></section>
-       ${o.err ? `<p class="note hot">${esc(o.err)}</p>` : ''}<div class="acts"><button class="btn warn" data-act="onisave">Close as not interested</button></div>` : busyBody(o, f)}</div>`;
+       <p class="rm" style="margin:6px 0 0">${esc(f.short)} ${o.nck === 'unr' ? 'goes out of the flow (not reachable)' : 'is listed under Undecided as Not interested'} and is not called again. No rating needed.</p></section>
+       ${o.err ? `<p class="note hot">${esc(o.err)}</p>` : ''}<div class="acts"><button class="btn warn" data-act="onisave">${o.nck === 'unr' ? 'Close · out of the flow' : 'Close as not interested'}</button></div>` : busyBody(o, f)}</div>`;
     el.hidden = false; $('scrim').hidden = false; return;
   }
   el.innerHTML = `<div class="upin">${head}${modes}
@@ -3502,20 +3517,27 @@ function readOutcomeForm() { const o = OUT, v = id => $(id) ? $(id).value : unde
 function saveOutcome() {
   readOutcomeForm(); const o = OUT, f = FM[o.fid]; let msg = '';
   if (o.kind === 'callback' && (!o.cbDate || o.cbDate < TODAY)) { o.err = 'Pick a callback date from today onwards.'; return renderOutcome() }
+  if (o.kind === 'callback' && o.cbDate > addDays(TODAY, CBR.maxDays)) { o.err = 'A callback can be at most ' + CBR.maxDays + ' days ahead (' + fmt(addDays(TODAY, CBR.maxDays)) + '). The farmer stays with you until then.'; return renderOutcome() }
+  /* expiry: callbacks logged in a row for this farmer (a busy / not reachable try does not count). Asking again a 2nd time lets go of the lock. */
+  const cbRow = (() => { let n = 0; const L = S.log.filter(l => l.f === f.id && ['Call', 'Visit'].includes(l.ch) && l.out !== 'Not reachable'); for (let i = L.length - 1; i >= 0 && L[i].out === 'Callback'; i--) n++; return n })();
+  const cbRelease = o.kind === 'callback' && cbRow >= CBR.maxInRow;
   let note = o.note.trim();
   if (o.kind === 'order') { const picked = Object.entries(S.basket[f.id] || {}).filter(([, n]) => n > 0), oid = o.preOrder || createOrder(f, picked, null); o.topic = 'Order';
     note = (note ? note + ' · ' : '') + 'Order ' + oid; msg = 'Order ' + oid + ' sent to the service team'; S.basket[f.id] = {} }
-  if (o.kind === 'callback') { const ntf = !!(o.cbNotify && o.cbTime); if (ntf) askNotifyPermission();
+  if (o.kind === 'callback' && cbRelease) { allFup().filter(x => x.f === f.id).forEach(x => { S.fup[x.id] = Object.assign(S.fup[x.id] || {}, {status: 'done'}) }); note = o.topic + (note ? ': ' + note : '') + ' · ' + (cbRow + 1) + ' callbacks in a row, back to the active farmers funnel';
+    msg = 'Callback no. ' + (cbRow + 1) + ' in a row: ' + f.short + ' goes back to the active farmers funnel and is not locked to you any more' }
+  else if (o.kind === 'callback') { const ntf = !!(o.cbNotify && o.cbTime); if (ntf) askNotifyPermission();
     const needT = o.need.length ? 'Needs: ' + o.need.map(x => x.p + (x.n > 1 ? ' × ' + x.n : '')).join(', ') : '';
     S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: o.cbDate, time: o.cbTime || '', why: (o.cbWhy || o.topic || 'Call back') + (needT ? ' · ' + needT : ''), reason: o.topic, by: 'Agronomist'}, ntf ? {notify: true} : {}, o.need.length ? {need: o.need.map(x => ({p: x.p, n: x.n}))} : {}));
     if (o.need.length) { const bk = S.basket[f.id] = S.basket[f.id] || {}; o.need.forEach(x => { bk[x.p] = Math.max(bk[x.p] || 0, x.n) }) }
     note = o.topic + (note ? ': ' + note : '') + (needT ? ' · ' + needT : '') + ' · Callback ' + fmt(o.cbDate) + (o.cbTime ? ', ' + o.cbTime : ''); msg = 'Callback set for ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + (o.cbTime ? ', ' + o.cbTime : '') + (o.cbNotify && o.cbTime ? ' · reminder on' : '') }
-  const notInt = o.kind === 'undecided' && o.topic === 'Not interested';
+  const notInt = o.kind === 'undecided' && UND_OUT.includes(o.topic), senior = o.kind === 'undecided' && UND_SENIOR.includes(o.topic);
   if (o.kind === 'undecided') { S.undecided.forEach(u => { if (u.f === f.id) u.closed = true }); note = o.topic + (note ? ': ' + note : '');
-    if (notInt) { S.undecided.push({f: f.id, at: TODAY, back: null, ni: true, note: note, why: o.purpose}); msg = 'Closed as not interested · will not come back into the call queue' }
-    else { S.undecided.push({f: f.id, at: TODAY, back: addDays(TODAY, o.back), note: note, why: o.purpose}); msg = 'Closed as undecided · back in the queue on ' + fmt(addDays(TODAY, o.back)) } }
+    if (notInt) { S.undecided.push({f: f.id, at: TODAY, back: null, ni: true, note: note, why: o.purpose, reason: o.topic}); msg = o.topic + ' · out of the flow, will not come back into the call queue' }
+    else { S.undecided.push(Object.assign({f: f.id, at: TODAY, back: addDays(TODAY, o.back), note: note, why: o.purpose, reason: o.topic}, senior ? {senior: true} : {}));
+      msg = senior ? 'Sent to the senior agronomist (BSO) · back in the queue on ' + fmt(addDays(TODAY, o.back)) : 'Undecided · back in the active farmers funnel on ' + fmt(addDays(TODAY, o.back)) } }
   if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'});
-  addLog({f: f.id, ch: 'Call', topic: o.topic, out: notInt ? 'Not interested' : {order: 'Ordered', callback: 'Callback', undecided: 'Undecided'}[o.kind], note: note || OKIND.find(k => k[0] === o.kind)[1], cbToday: o.kind === 'callback' && o.cbDate === TODAY, sec: callSecs(f.id)});
+  addLog({f: f.id, ch: 'Call', topic: o.topic, out: notInt ? 'Not interested' : {order: 'Ordered', callback: 'Callback', undecided: 'Undecided'}[o.kind], note: note || OKIND.find(k => k[0] === o.kind)[1], cbToday: o.kind === 'callback' && !cbRelease && o.cbDate === TODAY, ...(cbRelease ? {released: true} : {}), sec: callSecs(f.id)});
   if (o.kind === 'order') { const L0 = S.log[S.log.length - 1], no = S.newOrders.filter(x => x.f === f.id && x.date === TODAY).pop(); if (no && L0 && L0.sec && !no.sec) no.sec = L0.sec }
   S.rating[f.id] = Object.assign(S.rating[f.id] || {}, {interest: o.interest, trust: o.trust, by: 'R3', on: TODAY, confirmed: true});
   if (S.callOrder && S.callOrder.f === f.id) S.callOrder = null;
@@ -3528,13 +3550,14 @@ function backToQueue() {
   const nx = callQueue().find(z => z.st !== 'done'); if (nx) QSEL = nx.f.id; render(); window.scrollTo(0, y);
 }
 /* Busy: the farmer was busy or did not pick up; the call is scheduled again today or 1-3 days later, at a chosen time */
-const BUSY_WHY = ['Busy, asked to call later', "Didn't pick up", 'Switched off / not reachable', 'Call cut / network issue'];
+const BUSY_WHY = ["Didn't pick up", 'Not connected', 'Busy, asked to call later', 'Call cut / network issue'];
+const BUSY_OLD = [...BUSY_WHY, 'Switched off / not reachable'];   /* older calls were saved with this reason too */
 /* quick remarks for a call that did not connect (tap to add to the remark box) */
 const BUSY_REM = ['Wrong number', 'Number not in use', 'Spoke to family member', 'Asked to call after 5 PM', 'Network problem', 'Farmer is in the field'];
 const BUSY_TIMES = [...CB_TIMES, '6:00 PM', '6:30 PM', '7:00 PM', '7:30 PM'];
 const tmin = t => { const m = t.match(/(\d+):(\d+) (AM|PM)/); return (+m[1] % 12 + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] };
-const busyDays = () => { const n = new Date(), now = n.getHours() * 60 + n.getMinutes(), today = BUSY_TIMES.some(t => tmin(t) >= now + 20);
-  return [...(today ? [TODAY] : []), addDays(TODAY, 1), addDays(TODAY, 2), addDays(TODAY, 3)] };
+/* busy / no answer: no same-day rescheduling, the next call is from tomorrow */
+const busyDays = () => [addDays(TODAY, 1), addDays(TODAY, 2), addDays(TODAY, 3)];
 const busyDayLbl = d => d === TODAY ? 'Today' : d === addDays(TODAY, 1) ? 'Tomorrow' : 'In ' + diff(TODAY, d) + ' days';
 function busySlots(day) { const n = new Date(), now = n.getHours() * 60 + n.getMinutes(), D = busyDays(); if (!D.includes(day)) day = D[0];
   return {day, L: day === TODAY ? BUSY_TIMES.filter(t => tmin(t) >= now + 20) : BUSY_TIMES} }
@@ -3562,7 +3585,7 @@ function busyBody(o, f) {
    <div class="chips bwhy" style="margin-top:6px">${BUSY_REM.map(w => `<button type="button" class="chipb" data-act="obrem" data-k="${esc(w)}">${esc(w)}</button>`).join('')}</div></section>
    <section class="osec"><h4>Call again on</h4>
     <div class="bdays">${busyDays().map(d => `<button type="button" class="bt bd" data-act="obday" data-k="${d}" aria-pressed="${day === d}">${busyDayLbl(d)}<small>${wkd(d)} ${fmt(d)}</small></button>`).join('')}</div>
-    ${!busyDays().includes(TODAY) ? '<p class="rm" style="margin:6px 0 0">No time left today.</p>' : ''}
+    <p class="rm" style="margin:6px 0 0">Not the same day: the next try is from tomorrow. Try 2–3 times${(() => { let n = 0; const L = S.log.filter(l => l.f === f.id && ['Call', 'Visit'].includes(l.ch)); for (let i = L.length - 1; i >= 0 && L[i].out === 'Not reachable'; i--) n++; return n ? ' · ' + n + ' missed in a row so far' + (n >= 2 ? '; if this one fails too, mark Not reachable' : '') : '' })()}.</p>
     <h4 style="margin-top:6px">At</h4>
     <div class="btimes">${L.map(t => `<button type="button" class="bt" data-act="obtime" data-k="${t}" aria-pressed="${o.bTime === t}">${t}${taken.get(t) ? `<small>${taken.get(t)} booked</small>` : ''}</button>`).join('')}</div>
     <label class="ck ntf"><input type="checkbox" id="o-bnotify"${o.bNotify ? ' checked' : ''}> Notify me at ${esc(o.bTime)} ${when} (a reminder pops up on the desk)</label>
@@ -3580,13 +3603,13 @@ function busySave() {
 }
 function niSave() {
   const o = OUT, f = FM[o.fid], nn = $('o-ninote'); if (nn) o.niNote = nn.value;
-  const why = o.niWhy || NI_REASONS[0], note = 'Not interested: ' + why + (o.niNote.trim() ? ' · ' + o.niNote.trim() : '');
+  const unr = o.nck === 'unr', why = o.niWhy || (unr ? UNR_REASONS : NI_REASONS)[0], note = (unr ? 'Not reachable · out of the flow: ' : 'Not interested: ') + why + (o.niNote.trim() ? ' · ' + o.niNote.trim() : '');
   S.undecided.forEach(u => { if (u.f === f.id) u.closed = true });
-  S.undecided.push({f: f.id, at: TODAY, back: null, ni: true, note, why: o.purpose, reason: why});
+  S.undecided.push(Object.assign({f: f.id, at: TODAY, back: null, ni: true, note, why: o.purpose, reason: why}, unr ? {oof: true} : {}));
   if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'});
-  addLog({f: f.id, ch: 'Call', topic: why, out: 'Not interested', note, sec: callSecs(f.id)});
+  addLog({f: f.id, ch: 'Call', topic: unr ? 'Other' : why, out: unr ? 'Not reachable' : 'Not interested', note, sec: callSecs(f.id)});
   save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); const ls = S.log[S.log.length - 1];
-  toast(f.short + ': closed as not interested (' + why.toLowerCase() + ')' + (ls && ls.sec ? ' · call time ' + talk(ls.sec) : ''));
+  toast(f.short + ': ' + (unr ? 'out of the flow' : 'closed as not interested') + ' (' + why.toLowerCase() + ')' + (ls && ls.sec ? ' · call time ' + talk(ls.sec) : ''));
 }
 function noAnswer() {
   const f = FM[OUT.fid]; addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: "Didn't pick up", sec: callSecs(f.id)});
@@ -3605,7 +3628,7 @@ function vAfter() {
     ${ords.length ? `<ul class="alist">${ords.map(o => { const f = FM[o.f]; return f ? `<li><div>${who(f)}<div class="rw">${o.items.length ? o.items.map(([p, q]) => q + ' × ' + esc(p)).join(', ') : '<span class="muted">Products to be confirmed by the service team</span>'}</div><div class="rm num">${esc(o.id)}${otalk(o.id)} · ${fmt(o.date)}${o.items.length ? ' · ' + rupee(oval(o)) : ''}${o.fromCall || S.newOrders.some(n => n.id === o.id) ? '' : ' · ' + 'sample'}${o.byAdmin ? ' · placed by admin' : ''}</div></div><span class="st ${o.status.split(' ')[0]}">${esc(o.status)}</span></li>` : '' }).join('')}</ul>` : '<p class="empty">No orders yet.</p>'}</section>
    <section class="card acol"><div class="ach c"><h3>Callbacks</h3><span>${cbs.length}</span></div><p class="rm">Yours to call back. Due ones are in today's call queue.</p>
     ${cbs.length ? `<ul class="alist">${cbs.map(x => { const f = FM[x.f]; if (!f) return ''; const late = x.due < TODAY;
-      return `<li><div>${who(f)}<div class="rw">${esc(x.why)}</div>${BUSY_WHY.includes(x.reason) ? `<div class="rm" style="font-size:12px">${x.reason === BUSY_WHY[0] ? 'Busy · call later' : 'Not reachable · ' + esc(x.reason)}</div>` : ''}</div><div class="arr"><span class="chip ${late ? 'solid' : x.due === TODAY ? 'warm' : 'blue'}">${late ? relDue(x.due) : x.due === TODAY ? 'Today' : fmt(x.due)}${x.time ? ' · ' + esc(x.time) : ''}</span><div class="acts" style="justify-content:flex-end">${x.due <= TODAY ? `<button class="btn sm" data-act="gocall" data-id="${f.id}">${CALLING === f.id ? 'On call' : 'Call'}</button>` : ''}<button class="btn ghost sm" data-act="resch" data-id="${x.id}">Reschedule</button></div></div></li>` }).join('')}</ul>` : '<p class="empty">No callbacks set.</p>'}</section>
+      return `<li><div>${who(f)}<div class="rw">${esc(x.why)}</div>${BUSY_OLD.includes(x.reason) ? `<div class="rm" style="font-size:12px">${x.reason === 'Busy, asked to call later' ? 'Busy · call later' : 'Not reachable · ' + esc(x.reason)}</div>` : ''}</div><div class="arr"><span class="chip ${late ? 'solid' : x.due === TODAY ? 'warm' : 'blue'}">${late ? relDue(x.due) : x.due === TODAY ? 'Today' : fmt(x.due)}${x.time ? ' · ' + esc(x.time) : ''}</span><div class="acts" style="justify-content:flex-end">${x.due <= TODAY ? `<button class="btn sm" data-act="gocall" data-id="${f.id}">${CALLING === f.id ? 'On call' : 'Call'}</button>` : ''}<button class="btn ghost sm" data-act="resch" data-id="${x.id}">Reschedule</button></div></div></li>` }).join('')}</ul>` : '<p class="empty">No callbacks set.</p>'}</section>
    <section class="card acol"><div class="ach u"><h3>Undecided</h3><span>${und.length}</span></div><p class="rm">Closed for now. They come back into the call queue on the date shown. Not interested farmers do not come back.</p>
     ${und.length ? `<ul class="alist">${und.map(u => { const f = FM[u.f]; return `<li><div>${who(f)}<div class="rw">${esc(u.note || u.why || 'Undecided')}</div><div class="rm">${u.ni ? 'Not interested' : 'Undecided'} on ${fmt(u.at)}</div></div>${u.ni ? '<span class="chip hot">Not interested · closed</span>' : `<span class="chip ${u.back <= TODAY ? 'upl' : 'mute'}">${u.back <= TODAY ? 'In queue now' : 'Back ' + fmt(u.back)}</span>`}</li>` }).join('')}</ul>` : '<p class="empty">No undecided farmers.</p>'}</section>
   </div>`;
@@ -3621,7 +3644,7 @@ function fallback(text) { const t = document.createElement('textarea'); t.value 
 function needCall(fid) { if (!FM[fid] || CALLING === fid) return; if (CALLING && FM[CALLING]) { toast('Details saved · remember to complete the call with ' + FM[CALLING].short); return } CALLING = fid; QSEL = fid }
 /* only three call outcomes on screen: Callback, Undecided, Order placed. Not reachable shows under Callback, Not interested under Undecided */
 const outMain = o => o === 'Not reachable' ? 'Callback' : o === 'Not interested' ? 'Undecided' : o === 'Ordered' ? 'Order placed' : o || '';
-const outSub = l => !l ? '' : l.out === 'Not reachable' ? 'Not reachable · ' + ((typeof BUSY_WHY !== 'undefined' && BUSY_WHY.find(r => String(l.note || '').startsWith(r))) || 'no answer') : l.out === 'Not interested' ? 'Not interested · closed' : '';
+const outSub = l => !l ? '' : l.out === 'Not reachable' ? 'Not reachable · ' + (/^Not reachable · out of the flow/.test(l.note || '') ? 'out of the flow' : (typeof BUSY_OLD !== 'undefined' && BUSY_OLD.find(r => String(l.note || '').startsWith(r))) || 'no answer') : l.out === 'Not interested' ? 'Not interested · closed' : '';
 /* a "Details updated" note shows under the outcome of the call it was made on (the farmer's next call outcome) */
 const noteLink = l => { if (l.out === 'Order edited') return {out: 'Ordered'}; const i = S.log.indexOf(l); if (i < 0) return null; for (let j = i + 1; j < S.log.length; j++) { const x = S.log[j]; if (x.f === l.f && x.ch === 'Call') return x } return null };
 const outHtml = l => l.ch === 'Note' ? (() => { const k = noteLink(l); return k ? `<b>${esc(outMain(k.out))}</b> <span class="osub">(${esc(l.out || 'Details updated')})</span>` : `<span class="rm">${esc(l.out || 'Note')} · no call outcome yet</span>` })() : `<b>${esc(outMain(l.out))}</b>${outSub(l) ? ` <span class="osub">(${esc(outSub(l))})</span>` : ''}`;
@@ -3644,7 +3667,7 @@ document.addEventListener('click', ev => {
     addLog({f: x.f, ch: $('fd-ch').value, topic: 'Follow-up', out: $('fd-out').value, note: $('fd-note').value || x.why});
     const nx = $('fd-next').value; if (nx) S.newFup.push({id: 'N' + Date.now(), f: x.f, due: nx, why: $('fd-note').value || 'Follow-up after: ' + x.why, by: 'Agronomist'});
     OPEN_FORM = null; save(); toast('Follow-up closed and logged'); return rerender() }
-  if (a === 'fmove') { const x = allFup().find(z => z.id === id), d = $('fm-date').value; if (!d) return toast('Pick a new date');
+  if (a === 'fmove') { const x = allFup().find(z => z.id === id), d = $('fm-date').value; if (!d) return toast('Pick a new date'); if (d > addDays(TODAY, CBR.maxDays)) return toast('A callback can be at most ' + CBR.maxDays + ' days ahead');
     S.fup[id] = Object.assign(S.fup[id] || {}, {due: d, moved: (x.moved || 0) + 1, lastWhy: $('fm-why').value}); OPEN_FORM = null; save(); toast('Moved to ' + fmt(d)); return rerender() }
   if (a === 'stg') { STG = ['pre', 'post'].includes(t.dataset.k) ? t.dataset.k : +t.dataset.k; return rerender() }
   if (a === 'needlist') { FPOP = 'need'; return go('farmers') }
@@ -3754,7 +3777,7 @@ document.addEventListener('click', ev => {
   if (a === 'oneedadd') { readOutcomeForm(); const q = ($('o-needp').value || '').trim(), n = Math.max(1, Math.round(+$('o-needn').value || 1)), L = needList();
     const p = L.find(x => x.toLowerCase() === q.toLowerCase()) || (q.length >= 3 ? L.filter(x => x.toLowerCase().includes(q.toLowerCase())) : []).find((x, i, A) => A.length === 1);
     if (!p) { OUT.needQ = q; OUT.needN = n; OUT.needErr = q ? 'Pick a product from the list (start typing its name).' : 'Type a product name first.'; return renderOutcome() }
-    const ex = OUT.need.find(x => x.p === p); if (ex) ex.n = n; else OUT.need.push({p, n}); if (['Not ordered yet', 'Other'].includes(OUT.topic) || !OUT.topic) OUT.topic = 'Needs a product (add below)'; OUT.needQ = ''; OUT.needN = 1; OUT.needErr = ''; renderOutcome(); const i = $('o-needp'); if (i) i.focus(); return }
+    const ex = OUT.need.find(x => x.p === p); if (ex) ex.n = n; else OUT.need.push({p, n}); if (['Not ordered yet (will order)', 'Other'].includes(OUT.topic) || !OUT.topic) OUT.topic = 'Needs a product (add below)'; OUT.needQ = ''; OUT.needN = 1; OUT.needErr = ''; renderOutcome(); const i = $('o-needp'); if (i) i.focus(); return }
   if (a === 'oneedrm') { readOutcomeForm(); OUT.need.splice(+t.dataset.i, 1); return renderOutcome() }
   if (a === 'gocall') { RET = {view: 'after', y: window.scrollY}; return openCall(id) }
   if (a === 'qnext') { if (CALLING && FM[CALLING]) return openCall(CALLING); const open = callQueue().filter(r => r.st !== 'done'); if (!open.length) return toast('Nobody left to call today');
@@ -3935,7 +3958,7 @@ function deskReport() {
     queue: {total: Q.length, pending: Q.filter(r => r.st !== 'done').length, done: Q.filter(r => r.st === 'done').length, high: Q.filter(r => r.st !== 'done' && r.pri === 'high').length,
       needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length,
       todayPending: Q.filter(r => r.st === 'list' && r.upDay === TODAY).length,
-      todayTotal: new Set(S.uploads.filter(u => !u.removed && !u.info && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid))).size, callbacksDue: fu.filter(x => x.due <= TODAY).length, overdue: fu.filter(x => x.due < TODAY).length},
+      todayTotal: new Set(S.uploads.filter(u => !u.removed && !u.info && u.at && locDay(u.at) === TODAY).flatMap(u => u.rows.map(x => x.fid))).size, callbacksDue: fu.filter(x => x.due <= TODAY).length, callbacksToday: dueFup().length, callbacksRolled: rolledN(), overdue: fu.filter(x => x.due < TODAY).length},
     recStats: S.recStats
   };
 }
