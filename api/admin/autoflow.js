@@ -6,8 +6,8 @@ const af = require('../../lib/autoflow');
 // GET ?op=node&node=&f=&q=&offset= → the farmers behind one box
 // POST {kind:'active', op:'begin'|'part'|'finish', rows} → replace the active farmer list (own table; desks are not changed)
 // POST {kind:'onboard', rows}                            → add / update new onboard farmers (own table)
-// GET ?op=plan&asof=&agros=1,2&newPer=20&allowOther=0   → overlap check + each agronomist's list (Call first split equally + 20 new onboard each)
-// POST {kind:'lists', asof, agros, newPer, allowOther}   → upload those lists to the agronomists' desks (like the admin's "Upload call list")
+// GET ?op=plan&asof=&agros=1,2&newPer=20&add=k..&remove=k.. → overlap check (overlap[] lists each overlapping Call first farmer; add / remove are the admin's choices) + each agronomist's list (Call first split equally + 20 new onboard each)
+// POST {kind:'lists', asof, agros, newPer, add, remove}   → upload those lists to the agronomists' desks (like the admin's "Upload call list")
 module.exports = route(async (req, res) => {
   const me = await requireUser(req, res, 'admin'); if (!me) return;
   if (!me.superadmin) return send(res, 403, { error: 'Only the super admin can open AI Agri Automations.' });
