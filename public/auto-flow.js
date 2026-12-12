@@ -77,11 +77,12 @@ window.AutoFlow = (function () {
       ['r', 'Out of flow (closed)', s.out, fmt(s.notInterested) + ' not interested · ' + fmt(s.notReachable) + ' not reachable'], ['g', 'Farmers who ordered', s.ordered, fmt(flow.boxes.orders) + ' orders ' + perLabel()]];
     return '<div class="kpis" style="margin:12px 0 4px">' + K.map(function (k) { return '<div class="kpi ' + k[0] + '"><span>' + k[1] + '</span><b class="num">' + fmt(k[2]) + '</b><small>' + esc(k[3]) + '</small></div>' }).join('') + '</div>';
   }
+  function upInfo(kind) { var U = flow && flow.uploads && flow.uploads[kind]; return U && U.rows ? '<span class="sub"><b>Current list:</b> ' + esc(U.fileName || 'uploaded list') + ' · ' + fmt(U.rows) + ' farmers' + (U.at ? ' · ' + new Date(U.at).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '') + '</span><button class="afb ghost" data-rmlist="' + kind + '" type="button"' + (busy ? ' disabled' : '') + '>Remove list</button>' : '<span class="sub"><b>No list uploaded.</b></span>' }
   function detail() {
     var d = data; if (!d) return '<p class="afh sub">Loading…</p>';
     var h = '<div class="afh"><h2>' + esc(d.title) + '</h2><span class="sub">' + (d.total != null ? fmt(d.total) + ' rows' : '') + '</span></div><p class="sub" style="margin:6px 0 0;color:' + MUTED + '">' + esc(d.blurb) + '</p>';
-    if (d.upload === 'active') h += '<div class="afq"><button class="afb" data-up="active" type="button"' + (busy ? ' disabled' : '') + '>Upload active farmer list</button><input type="file" id="afile-active" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, district, crop, variety, DOS, land, source. Replaces the previous list.</span></div>';
-    if (d.upload === 'onboard') h += '<div class="afq"><button class="afb" data-up="onboard" type="button"' + (busy ? ' disabled' : '') + '>Upload new onboard farmers</button><input type="file" id="afile-onboard" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, variety, DOS and land. Half-filled POP is fine; the agronomist completes it on the call.</span></div>';
+    if (d.upload === 'active') h += '<div class="afq"><button class="afb" data-up="active" type="button"' + (busy ? ' disabled' : '') + '>Upload active farmer list</button><input type="file" id="afile-active" accept=".xlsx,.xls,.xlsm,.csv" hidden>' + upInfo('active') + '</div><div class="afq" style="margin-top:4px"><span class="sub">Excel or CSV with Farmer ID, name, phone, village, district, crop, variety, DOS, land, source. Replaces the previous list.</span></div>';
+    if (d.upload === 'onboard') h += '<div class="afq"><button class="afb" data-up="onboard" type="button"' + (busy ? ' disabled' : '') + '>Upload new onboard farmers</button><input type="file" id="afile-onboard" accept=".xlsx,.xls,.xlsm,.csv" hidden>' + upInfo('onboard') + '</div><div class="afq" style="margin-top:4px"><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, variety, DOS and land. Half-filled POP is fine; the agronomist completes it on the call. A new upload adds to the current list (same Farmer ID or phone is updated): to start fresh, Remove list first.</span></div>';
     if (d.asof) {
       h += '<div class="afq" style="align-items:flex-end"><label class="sub" style="display:flex;flex-direction:column;gap:4px">Score as of (k counts from this day)<input type="date" id="afasof" value="' + esc(S.asof || d.asof) + '" style="min-width:0"></label><button class="afb" id="afgen" type="button">Generate priority</button>'
         + '<span class="sub">Scored ' + fmt(d.scored) + ' farmers as of ' + esc(d.asof.split('-').reverse().join('-')) + '. Set tomorrow\'s date to prepare tomorrow\'s list.</span></div>';
@@ -182,6 +183,7 @@ window.AutoFlow = (function () {
     if (e.target.id === 'afplan') return runPlan();
     if (e.target.id === 'afcommit') return runCommit();
     if (e.target.id === 'afgen') { var dv = document.getElementById('afasof'); S.asof = dv && dv.value ? dv.value : ''; S.plan = null; return reload() }
+    var rm = e.target.closest('[data-rmlist]'); if (rm) return removeList(rm.getAttribute('data-rmlist'));
     var up = e.target.closest('[data-up]'); if (up) { var fi = document.getElementById('afile-' + up.getAttribute('data-up')); if (fi) { fi.value = ''; fi.click() } return }
     if (e.target.id === 'afref') return reload();
   }
@@ -241,6 +243,14 @@ window.AutoFlow = (function () {
       S.f = ''; S.q = ''; S.offset = 0; data = null;
     } catch (x) { msg = 'Upload failed: ' + x.message }
     busy = false; reload();
+  }
+  function removeList(kind) {
+    var U = flow && flow.uploads && flow.uploads[kind], what = kind === 'active' ? 'active farmer list' : 'new onboard farmers list';
+    if (!confirm('Remove the ' + what + (U ? ' (' + (U.fileName || 'uploaded list') + ', ' + fmt(U.rows) + ' farmers)' : '') + '?\n\nOnly this uploaded list is removed. Agronomist desks, calls, callbacks and orders are not changed. A backup copy is kept.\n\nThen upload the new list.')) return;
+    busy = true; msg = 'Removing the list…'; draw();
+    api('/api/admin/autoflow', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: kind, op: 'clear'})})
+      .then(function (j) { msg = 'Removed: ' + fmt(j.removed) + ' farmers from the ' + what + '. Upload the new list now.'; S.plan = null; data = null })
+      .catch(function (x) { msg = 'Could not remove: ' + x.message }).then(function () { busy = false; reload() });
   }
   function onKey(e) { if ((e.key === 'Enter' || e.key === ' ') && root && root.contains(e.target) && e.target.closest && e.target.closest('[data-node]')) { e.preventDefault(); pick(e.target.closest('[data-node]').getAttribute('data-node')) } }
   function onChange(e) {
