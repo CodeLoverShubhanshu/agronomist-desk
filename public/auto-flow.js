@@ -72,7 +72,7 @@ window.AutoFlow = (function () {
   function kpis() {
     if (!flow) return '';
     var s = flow.summary, pc = function (a, b) { return b ? Math.round(100 * a / b) + '%' : '–' };
-    var K = [['b', 'Farmers in the flow', s.farmers, fmt(s.onDesks) + ' on agronomist desks (a farmer on 2 desks counts once)'], ['g', 'Active funnel', s.active, pc(s.active, s.farmers) + ' of farmers · ' + fmt(s.undecided) + ' undecided back'],
+    var K = [['b', 'Farmers in the flow', s.farmers, fmt(s.onDesks) + ' on agronomist desks (a farmer on 2 desks counts once)'], ['g', 'Active funnel', s.active, (s.activeFarmers != null ? 'of ' + fmt(s.activeFarmers) + ' active farmers (crop, land, sowing date)' : pc(s.active, s.farmers) + ' of farmers') + ' · ' + fmt(s.undecided) + ' undecided back'],
       ['v', 'Callbacks locked', s.callback, fmt(s.dueToday) + ' due today · ' + fmt(s.rolled) + ' roll over'], ['w', 'Senior check (BSO)', s.senior, 'price, trust or demo'],
       ['r', 'Out of flow (closed)', s.out, fmt(s.notInterested) + ' not interested · ' + fmt(s.notReachable) + ' not reachable'], ['g', 'Farmers who ordered', s.ordered, fmt(flow.boxes.orders) + ' orders ' + perLabel()]];
     return '<div class="kpis" style="margin:12px 0 4px">' + K.map(function (k) { return '<div class="kpi ' + k[0] + '"><span>' + k[1] + '</span><b class="num">' + fmt(k[2]) + '</b><small>' + esc(k[3]) + '</small></div>' }).join('') + '</div>';
