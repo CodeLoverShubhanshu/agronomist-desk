@@ -608,7 +608,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const DAY = 864e5;
-  const iso = d => new Date(d).toISOString().slice(0, 10);
+  const iso = d => { const x = new Date(d); return isNaN(x) ? '' : x.toISOString().slice(0, 10) };   // a bad date gives '' instead of breaking the page
   const norm = s => (s || '').toString().toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^0-9a-zऀ-ॿ]/g, '');
   const FACTOR = {1: 'Nutrition', 2: 'Preventive', 3: 'Problem seen', 4: 'Weather', 5: 'Weed', 6: 'POP'};
   const STATUS = {nc: 'Do not combine', care: 'Keep apart', nm: 'Applied separately', ok: 'No known issue', ut: 'Used together in POP'};
@@ -1295,7 +1295,7 @@ button.pwrap.pkw{all:unset;display:flex;gap:10px;align-items:flex-start;cursor:p
 const ENG = POP.create(D), PR = D.PR;
 const $ = id => document.getElementById(id);
 const esc = s => (s ?? '').toString().replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const DAY = 864e5, iso = d => d.toISOString().slice(0, 10);
+const DAY = 864e5, iso = d => (d instanceof Date && !isNaN(d)) ? d.toISOString().slice(0, 10) : '';   /* a bad date gives '' instead of "Invalid time value" breaking the page */
 const NOW = new Date(), TODAY = iso(new Date(Date.UTC(NOW.getFullYear(), NOW.getMonth(), NOW.getDate())));
 const diff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const addDays = (s, n) => iso(new Date(Date.parse(s) + n * DAY));
@@ -1334,7 +1334,7 @@ S.newFup = S.newFup.filter(x => x.f && x.id);
 /* cattle written on a call list becomes a cattle entry on that farmer (once per list), so the Cattle tab and its product advice work */
 function applyListCattle() { (Array.isArray(S.uploads) ? S.uploads : []).forEach(u => (Array.isArray(u.rows) ? u.rows : []).forEach(x => { if (!x || !x.fid || !x.cattle) return;
   const L = S.cattle[x.fid] = Array.isArray(S.cattle[x.fid]) ? S.cattle[x.fid] : []; if (L.some(e => e.src === u.id)) return;
-  const d = u.at ? new Date(new Date(u.at).getTime() + 330 * 60000).toISOString().slice(0, 10) : TODAY;
+  const d = (u.at && iso(new Date(new Date(u.at).getTime() + 330 * 60000))) || TODAY;
   L.push({d, cow: +x.cattle.cow || 0, buf: +x.cattle.buf || 0, goat: +x.cattle.goat || 0, milk: +x.cattle.milk || 0, breed: '', issue: 'From call list: ' + (u.name || ''), src: u.id}); L.sort((a, b) => (a.d || '').localeCompare(b.d || '')) })) }
 applyListCattle();
 /* crop 2, 3 … written on a call list become extra crops on that farmer (once per list; same crop + sowing date is not added twice) */
@@ -2128,6 +2128,9 @@ function deskProduct(name) { const n = norm(name).replace(/packet|pkt|bottle|bag
   const L = Object.keys(PR).filter(sold); return L.find(p => norm(p) === norm(name)) || L.find(p => { const k = norm(p).replace(/packet|pkt|bottle|bag|kg|gm|ml|ltr|litre/g, ''); return k && (k.includes(n) || n.includes(k)) }) || null }
 function lastCattle(f) { const L = [...(OPS.CATTLE[f.id] || []), ...(S.cattle[f.id] || [])]; return L[L.length - 1] || null }
 function farmType(f) { const a = hasField(f), b = cattleCount(f) > 0; return a && b ? 'Field and cattle' : a ? 'Field' : b ? 'Cattle' : '' }
+/* one farmer with bad saved data (e.g. a broken date) shows as a flagged row instead of breaking the whole Farmers page */
+function farmerRowBroken(f, e) { return `<tr><td><button class="lk" data-farmer="${esc(f.id)}">${esc(f.short || f.name || f.id)}</button><div class="rm">${esc(f.village || '')}${f.district ? ', ' + esc(f.district) : ''}</div><div class="chips">${chip('hot', 'Details need fixing')}</div></td>`
+  + `<td colspan="7"><span class="muted small">This farmer's saved details could not be shown (${esc(e && e.message || 'error')}). Open the farmer and re-enter the sowing date.</span></td></tr>` }
 function vFarmers() {
   const dists = [...new Set(F.map(f => f.place.district))].sort(), crops = [...new Set(F.map(f => f.cropName))].sort();
   const q = FSEARCH.toLowerCase(), ords = allOrders();
@@ -2145,7 +2148,7 @@ function vFarmers() {
    <select id="fcrop" aria-label="Crop"><option value="">All crops</option>${crops.map(d => `<option${d === FCROP ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select></div></div>
   <div class="filt" role="group" aria-label="POP status">${[['', 'All', F.length], ['act', 'Active farmers', F.filter(f => farmType(f)).length], ['ok', 'POP filled', F.filter(f => f.pop.ok).length], ['need', 'Needs crop details', F.filter(f => !f.pop.ok).length], ...(S.uploads.length ? [['up', 'From uploaded lists', F.filter(f => upOf(f.id).length).length]] : [])].map(([k, l, n]) => `<button class="chipb" type="button" data-act="fpop" data-k="${k}" aria-pressed="${FPOP === k}">${l} · ${n}</button>`).join('')}</div>
   <section class="card"><div class="tw2"><table><thead><tr><th>Farmer</th><th>Field / cattle</th><th>Crop and stage</th><th>Pincode</th><th>Rating</th><th>Last order</th><th>Next follow-up</th><th>Open orders</th></tr></thead><tbody>
-  ${L.map(f => { const r = rating(f), fu = fupOf(f.id)[0], oo = ords.filter(o => o.f === f.id && OPEN.includes(o.status));
+  ${L.map(f => { try { const r = rating(f), fu = fupOf(f.id)[0], oo = ords.filter(o => o.f === f.id && OPEN.includes(o.status));
     return `<tr><td><button class="lk" data-farmer="${f.id}">${esc(f.short)}</button>${cattleCount(f) > 0 ? cdot(cattleCount(f)) : ''} <button class="lk small fvb" type="button" data-act="fview" data-id="${f.id}">View</button><div class="rm">${esc(f.village)}, ${esc(f.district)} · ${f.acres} ac</div>
      <div class="chips">${f.lens || f.uploaded ? '' : f.sample ? SAMPLE : chip('ok', 'Lens ' + f.id)}${OPS.DUP[f.id] ? chip('hot', 'Possible duplicate') : ''}${(OPS.CATTLE[f.id] || S.cattle[f.id]) ? chip('soil', 'Cattle') : ''}${f.va ? chip('violet', 'AI call') : ''}${f.filled ? chip('ok', 'Filled on call') : ''}${upOf(f.id).length ? chip('upl', 'List: ' + upOf(f.id).slice(-1)[0].name) : ''}${f.lens ? chip('blue', 'Lens ' + f.id) : f.uploaded ? chip('warm', 'New from list') : ''}</div></td>
      <td>${(() => { const t = farmType(f), n = cattleCount(f); return t ? chip(t === 'Field' ? 'ok' : t === 'Cattle' ? 'soil' : 'blue', t) + (n ? `<div class="rm">${n} cattle</div>` : '') : '<span class="muted small">–</span>' })()}</td>
@@ -2153,7 +2156,7 @@ function vFarmers() {
      <td class="num">${esc(f.pin)}</td><td><span class="chip ${r.band === 'Strong' ? 'ok' : r.band === 'Possible' ? 'warm' : 'mute'}">${r.sc} · ${r.band}</span>${r.needsSenior ? '<div class="rm">needs senior check</div>' : ''}</td>
      <td>${(() => { const h = histOf(f)[0]; return h ? `<span class="num">${fmt(h.date)}</span><div class="rm">${diff(h.date, TODAY)} days ago</div>` : '<span class="muted small">Never</span>' })()}</td>
      <td>${fu ? `<span class="chip ${fu.due < TODAY ? 'solid' : fu.due === TODAY ? 'warm' : 'mute'}">${relDue(fu.due)}</span>` : '<span class="muted small">None set</span>'}</td>
-     <td class="n">${oo.length || '–'}</td></tr>` }).join('')}</tbody></table></div></section>`;
+     <td class="n">${oo.length || '–'}</td></tr>` } catch (e) { reportRenderError(e); return farmerRowBroken(f, e) } }).join('')}</tbody></table></div></section>`;
 }
 
 
