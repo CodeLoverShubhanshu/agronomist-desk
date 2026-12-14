@@ -147,7 +147,7 @@ let CLR = {sel: new Set(), types: new Set(['Callback', 'Pending call']), prev: n
 let FD = {k: 'call', p: '', from: '', to: ''};   // Farmers date filter: k = 'call' (last called) or 'add' (added from a list); p = '', today, yday, 7, 30, pick, none
 let DISTF = new Set(), DOPEN = false;   // Farmers: districts picked (empty = all, '-' = not known); DOPEN keeps the list open while ticking
 const distKey = d => String(d || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-let DATA = null, USERS = [], VIEW = 'overview', PER = '7', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
+let DATA = null, USERS = [], VIEW = 'overview', PER = 'today', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
 const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
 const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; if (PER.startsWith('d:')) return d === PER.slice(2); return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
 const perLabel = () => PER.startsWith('d:') ? 'on ' + new Date(PER.slice(2) + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : ({today: 'today', '7': 'last 7 days', '30': 'last 30 days', all: 'all time'})[PER];
