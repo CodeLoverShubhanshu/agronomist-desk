@@ -9,9 +9,8 @@ window.AutoFlow = (function () {
   var W = 180, H = 96;
   var MY = 190, SY = 430;   /* main row, side row */
   var BOX = [
-    {id: 'active', x: 40, y: MY, n: '1', t: 'Active farmers', s: 'upload the list', c: 'active', u: 'farmers'},
+    {id: 'active', x: 40, y: MY, n: '1', t: 'Active farmers', s: 'funnel + new onboard', c: 'active', u: 'farmers'},
     {id: 'priority', x: 300, y: MY, n: '2', t: 'Priority engine', s: '@asof', c: 'priority', u: 'call first'},
-    {id: 'onboard', x: 545, y: 20, w: 210, n: '', t: 'New onboard farmers', s: '20 per agronomist · POP half', c: 'onboard', u: 'farmers', top: 1},
     {id: 'today', x: 560, y: MY, n: '3', t: 'Call lists', s: '@per', c: 'today', u: 'farmers'},
     {id: 'desks', x: 820, y: MY, n: '4', t: 'Agronomist desks', s: 'A1 … AN', c: 'desks', u: 'agronomists'},
     {id: 'outcomes', x: 1080, y: MY, n: '5', t: 'Call outcome', s: '@per', c: 'outcomes', u: 'calls'},
@@ -47,12 +46,11 @@ window.AutoFlow = (function () {
   function svg() {
     var MAIN = BOX.filter(function (b) { return !b.side && !b.top }), B = {}; BOX.forEach(function (b) { B[b.id] = b });
     var cx = function (b) { return b.x + (b.w || W) / 2 }, my = MY + H / 2, mb = MY + H, st = SY;
-    var h = '<svg class="afsvg" viewBox="0 0 1300 600" role="img" aria-label="Call flow: active farmers, priority engine (70%) and new onboard farmers (30%) into the call lists, agronomist desks, call outcome, and the side lanes"><defs>'
+    var h = '<svg class="afsvg" viewBox="0 160 1300 440" role="img" aria-label="Call flow: active farmers, priority engine (70%) and new onboard farmers (30%) into the call lists, agronomist desks, call outcome, and the side lanes"><defs>'
       + '<marker id="afa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + G + '"/></marker>'
       + '<marker id="afar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A7B8AE"/></marker></defs>';
     for (var i = 0; i < MAIN.length - 1; i++) h += edge('M' + (MAIN[i].x + W) + ',' + my + ' L' + (MAIN[i + 1].x - 2) + ',' + my, 'dash', i === 1 ? 'call first' : '', (MAIN[i].x + W + MAIN[i + 1].x) / 2, my - 8, 'middle');
     var pr = B.priority, ou = B.outcomes, tl = B.today;
-    h += edge('M' + cx(B.onboard) + ',' + (20 + H) + ' V' + (MY - 4), 'dash', '+ 20 each', cx(B.onboard) + 8, (20 + H + MY) / 2 + 4, 'start');
     h += edge('M' + cx(pr) + ',' + mb + ' V' + (st - 2), 'dash', 'capacity only', cx(pr) + 8, (mb + st) / 2, 'start');
     h += edge('M' + cx(ou) + ',' + mb + ' V' + (mb + 50) + ' H' + cx(B.out) + ' V' + (st - 2), 'dash', 'not interested · not reachable', cx(B.out) + 8, mb + 42, 'start');
     h += edge('M' + cx(B.callbacks) + ',' + (mb + 50) + ' V' + (st - 2), 'dash', 'callback', cx(B.callbacks) - 8, (mb + 50 + st) / 2 + 10, 'end');
@@ -81,7 +79,7 @@ window.AutoFlow = (function () {
     var d = data; if (!d) return '<p class="afh sub">Loading…</p>';
     var h = '<div class="afh"><h2>' + esc(d.title) + '</h2><span class="sub">' + (d.total != null ? fmt(d.total) + ' rows' : '') + '</span></div><p class="sub" style="margin:6px 0 0;color:' + MUTED + '">' + esc(d.blurb) + '</p>';
     if (d.upload === 'active') h += '<div class="afq"><button class="afb" data-up="active" type="button"' + (busy ? ' disabled' : '') + '>Upload active farmer list</button><input type="file" id="afile-active" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, district, crop, variety, DOS, land, source. Replaces the previous list.</span></div>';
-    if (d.upload === 'onboard') h += '<div class="afq"><button class="afb" data-up="onboard" type="button"' + (busy ? ' disabled' : '') + '>Upload new onboard farmers</button><input type="file" id="afile-onboard" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, variety, DOS and land. Half-filled POP is fine; the agronomist completes it on the call.</span></div>';
+    if (d.upload === 'onboard' || d.upload2 === 'onboard') h += '<div class="afq"><button class="afb" data-up="onboard" type="button"' + (busy ? ' disabled' : '') + '>Upload new onboard farmers</button><input type="file" id="afile-onboard" accept=".xlsx,.xls,.xlsm,.csv" hidden><span class="sub">Excel or CSV with Farmer ID, name, phone, village, crop, variety, DOS and land. Half-filled POP is fine; the agronomist completes it on the call.</span></div>';
     if (d.asof) {
       h += '<div class="afq" style="align-items:flex-end"><label class="sub" style="display:flex;flex-direction:column;gap:4px">Score as of (k counts from this day)<input type="date" id="afasof" value="' + esc(S.asof || d.asof) + '" style="min-width:0"></label><button class="afb" id="afgen" type="button">Generate priority</button>'
         + '<span class="sub">Scored ' + fmt(d.scored) + ' farmers as of ' + esc(d.asof.split('-').reverse().join('-')) + '. Set tomorrow\'s date to prepare tomorrow\'s list.</span></div>';
@@ -231,7 +229,7 @@ window.AutoFlow = (function () {
         var tot = {created: 0, updated: 0, full: 0, part: 0, none: 0};
         for (var j = 0; j < t.rows.length; j += CH) { msg = 'Uploading ' + fmt(Math.min(j + CH, t.rows.length)) + ' of ' + fmt(t.rows.length) + '…'; draw(); var rr = await post({kind: 'onboard', fileName: file.name, rows: t.rows.slice(j, j + CH)}); Object.keys(tot).forEach(function (k) { tot[k] += rr[k] || 0 }) }
         msg = 'Done: ' + fmt(tot.created) + ' new onboard farmers added, ' + fmt(tot.updated) + ' updated · POP half filled ' + fmt(tot.part) + ', complete ' + fmt(tot.full) + ', none ' + fmt(tot.none) + '.';
-        S.node = 'onboard';
+        S.node = 'active'; S.f = 'onboard';
       }
       S.f = ''; S.q = ''; S.offset = 0; data = null;
     } catch (x) { msg = 'Upload failed: ' + x.message }
