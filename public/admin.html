@@ -393,7 +393,7 @@ function vFarmers() {
 
 /* ---------- call lists ---------- */
 /* call lists: pick an upload day → how the lists of that day went, across all agronomists */
-let LDAY = null;
+let LDAY = null; const RML = new Set(); let RMBUSY = false, RMMSG = '';   /* super admin: call lists picked for removal ('agronomistId|listId') */
 const srcChip = s => String(s).split(/,\s*/).filter(Boolean).map(x => `<span class="chip src">${esc(x.replace(/^\w/, c => c.toUpperCase()))}</span>`).join(' ');
 const isConn = c => c.out !== 'Not reachable';
 const isTalk = c => (c.ch === 'Call' || c.ch === 'Visit') && c.out !== 'Resolved';
@@ -420,6 +420,7 @@ function vLists() {
   const ALL = allLists(), days = [...new Set(ALL.map(x => x.day))].sort().reverse();
   if (!LDAY || (LDAY !== 'all' && !days.includes(LDAY))) LDAY = days[0] || 'all';
   const L = ALL.filter(x => LDAY === 'all' || x.day === LDAY).sort((x, y) => String(y.u.at).localeCompare(String(x.u.at)));
+  const SA = !!(DATA.me && DATA.me.superadmin); [...RML].forEach(k => { if (!L.some(x => x.a.id + '|' + x.u.id === k)) RML.delete(k) });
   const T = sumStats(L.map(x => x.s)), dayName = d => d === 'all' ? 'All days' : d === TODAY ? 'Today' : d === addDays(TODAY, -1) ? 'Yesterday' : new Date(d + 'T12:00:00').toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short'});
   const byAg = AGS().map(a => ({a, L: L.filter(x => x.a.id === a.id)})).filter(x => x.L.length).map(x => Object.assign(x, {s: sumStats(x.L.map(y => y.s))}));
   const OUTC = {Ordered: 'var(--green)', 'Product recommended': '#3E8E5E', 'Details updated': '#9AA9A0', Callback: 'var(--blue)', 'Follow-up needed': 'var(--blue)', Undecided: '#D9A11E', 'Not interested': '#B9C6BF', 'Not reachable': 'var(--hot)'};
@@ -453,8 +454,13 @@ function vLists() {
      <td class="n num">${s.pending ? chip(s.pending > s.farmers / 2 ? 'warm' : '', s.pending) : '0'}</td><td style="min-width:120px">${bar(s)}</td><td class="rm">${a.report ? ago(a.saved_at) : 'desk not opened'}</td></tr>`).join('')}
    </tbody></table></div></section>
   <section class="card" style="margin-top:18px"><h2>Lists <small>${esc(dayName(LDAY))}</small></h2>
-   <div class="tw"><table><thead><tr><th>Uploaded</th><th>Agronomist</th><th>List</th><th class="n">Farmers</th><th class="n">Called</th><th class="n">Connected</th><th class="n">Orders</th><th class="n">Value</th><th class="n">Not called yet</th><th>Progress</th></tr></thead><tbody>
-   ${L.map(({a, u, s}) => `<tr><td>${fmtT(u.at)}</td><td>${esc(a.name)}</td><td><b>${esc(u.name)}</b>${u.source ? ' ' + srcChip(u.source) : ''}${u.by === 'admin' ? ' ' + chip('blue', 'by admin') : ''}</td><td class="n num">${s.farmers}</td><td class="n num">${s.called}</td><td class="n num">${s.conn}</td><td class="n num">${s.orders}</td><td class="n num">${rupee(s.value)}</td><td class="n num">${s.pending}</td><td style="min-width:120px">${bar(s)}</td></tr>`).join('')}
+   ${SA ? (() => { const keys = L.map(x => x.a.id + '|' + x.u.id), picked = keys.filter(k => RML.has(k)), nF = L.filter(x => RML.has(x.a.id + '|' + x.u.id)).reduce((t, x) => t + x.s.farmers, 0);
+     return `<div class="note hot" style="margin-top:10px"><b>Remove call lists</b> · tick agronomists (all their lists of ${esc(dayName(LDAY))} get ticked) or tick single lists below, then remove. The list leaves that agronomist's call queue; calls, orders and callbacks already logged stay.
+      <div class="chips" style="gap:8px;margin-top:8px">${byAg.map(({a, L: AL}) => { const ks = AL.map(x => a.id + '|' + x.u.id), on = ks.every(k => RML.has(k)); return `<button type="button" class="btn ${on ? '' : 'ghost'}" style="padding:4px 10px;font-size:14px" data-rmag="${a.id}" aria-pressed="${on}">${esc(a.name)} · ${AL.length}</button>` }).join('')}
+       <button type="button" class="btn ghost" style="padding:4px 10px;font-size:14px" data-rmall="1">All</button><button type="button" class="btn ghost" style="padding:4px 10px;font-size:14px" data-rmall="0">None</button>
+       <button type="button" class="btn warn" style="padding:4px 10px;font-size:14px" data-rmgo="1"${picked.length && !RMBUSY ? '' : ' disabled'}>${picked.length ? `Remove ${picked.length} list${picked.length === 1 ? '' : 's'} (${nF} farmers)` : 'Remove lists'}</button></div>${RMMSG ? `<p class="rm" style="margin:6px 0 0">${esc(RMMSG)}</p>` : ''}</div>` })() : ''}
+   <div class="tw"><table><thead><tr>${SA ? '<th></th>' : ''}<th>Uploaded</th><th>Agronomist</th><th>List</th><th class="n">Farmers</th><th class="n">Called</th><th class="n">Connected</th><th class="n">Orders</th><th class="n">Value</th><th class="n">Not called yet</th><th>Progress</th></tr></thead><tbody>
+   ${L.map(({a, u, s}) => `<tr>${SA ? `<td><input type="checkbox" data-rml="${a.id}|${esc(u.id)}"${RML.has(a.id + '|' + u.id) ? ' checked' : ''} aria-label="Pick ${esc(u.name)} of ${esc(a.name)}"></td>` : ''}<td>${fmtT(u.at)}</td><td>${esc(a.name)}</td><td><b>${esc(u.name)}</b>${u.source ? ' ' + srcChip(u.source) : ''}${u.by === 'admin' ? ' ' + chip('blue', 'by admin') : ''}</td><td class="n num">${s.farmers}</td><td class="n num">${s.called}</td><td class="n num">${s.conn}</td><td class="n num">${s.orders}</td><td class="n num">${rupee(s.value)}</td><td class="n num">${s.pending}</td><td style="min-width:120px">${bar(s)}</td></tr>`).join('')}
    </tbody></table></div>
    <p class="rm" style="margin:10px 0 0">Calls, orders and outcomes come from each desk's last save. A farmer counts as called once any call or visit is logged on or after the list's upload day.</p></section>`
   : `<section class="card" style="margin-top:18px"><p class="empty">${ALL.length ? 'No lists on this day.' : 'No call lists uploaded yet.'}</p></section>`}`;
@@ -617,7 +623,20 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-tab]'); if (!t) return;
   if (t.dataset.tab) { VIEW = t.dataset.tab; Q = ''; OUTF = ''; DISTF = new Set(); DOPEN = false; FD = {k: 'call', p: '', from: '', to: ''}; MSG = null; render(); window.scrollTo(0, 0); return }
   if (t.dataset.per) { PER = t.dataset.per; return render() }
-  if (t.dataset.lday) { LDAY = t.dataset.lday; return render() }
+  if (t.dataset.lday) { LDAY = t.dataset.lday; RML.clear(); RMMSG = ''; return render() }
+  if (t.dataset.rmag || t.dataset.rmall) {   /* super admin: pick agronomists' lists of the day shown */
+    const L = allLists().filter(x => LDAY === 'all' || x.day === LDAY), ks = id => L.filter(x => String(x.a.id) === String(id)).map(x => x.a.id + '|' + x.u.id);
+    if (t.dataset.rmall) { RML.clear(); if (t.dataset.rmall === '1') L.forEach(x => RML.add(x.a.id + '|' + x.u.id)) }
+    else { const K = ks(t.dataset.rmag), on = K.every(k => RML.has(k)); K.forEach(k => on ? RML.delete(k) : RML.add(k)) }
+    RMMSG = ''; return render() }
+  if (t.dataset.rmgo) {
+    const L = allLists().filter(x => RML.has(x.a.id + '|' + x.u.id)); if (!L.length) return;
+    const by = {}; L.forEach(x => { (by[x.a.name] = by[x.a.name] || []).push(x.u.name + ' (' + x.s.farmers + ')') });
+    if (!confirm('Remove these ' + L.length + ' call lists from the agronomists\' call queues?\n\n' + Object.entries(by).map(([n, v]) => n + ': ' + v.join(', ')).join('\n') + '\n\nCalls, orders and callbacks already logged stay.')) return;
+    RMBUSY = true; RMMSG = 'Removing…'; render(); let ok = 0, bad = 0;
+    for (const x of L) { try { await api('/api/admin/upload', {method: 'POST', body: JSON.stringify({user: x.a.id, remove: x.u.id})}); ok++ } catch (er) { bad++ } }
+    RMBUSY = false; RML.clear(); RMMSG = 'Removed ' + ok + ' list' + (ok === 1 ? '' : 's') + (bad ? ' · ' + bad + ' could not be removed (already gone?)' : '') + '. The agronomists see it when they open or refresh their desk.';
+    return load(true) }
   if (t.dataset.csv) return csv(t.dataset.csv);
   if (t.hasAttribute('data-clrcsv')) { const ids = [...CLR.sel]; CLR.busy = true; CLR.done = null; render();
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types], dry: true})}); CLR.prev = Object.assign(j, {ids: clrKey()}); clrCsv(CLR.prev) } catch (x) { toast(x.message) }
@@ -676,7 +695,8 @@ document.addEventListener('submit', async e => {
   } catch (x) { MSG = ['hot', esc(x.message)]; render() }
 });
 document.addEventListener('input', e => { if (e.target.id === 'q') { Q = e.target.value; render() } });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.rml) { const k = e.target.dataset.rml; e.target.checked ? RML.add(k) : RML.delete(k); RMMSG = ''; return render() }
+  if (e.target.dataset && e.target.dataset.clrt) { const k = e.target.dataset.clrt; e.target.checked ? CLR.types.add(k) : CLR.types.delete(k); CLR.done = null; return render() }
   if (e.target.dataset && e.target.dataset.clr) { const id = Number(e.target.dataset.clr); e.target.checked ? CLR.sel.add(id) : CLR.sel.delete(id); CLR.done = null; return render() } if (e.target.id === 'agf') { AG = e.target.value; render() } if (e.target.id === 'outf') { OUTF = e.target.value; render() } if (e.target.id === 'cbf') { CBF = e.target.value; render() } if (e.target.id === 'fdk') { FD.k = e.target.value; if (FD.k === 'add' && FD.p === 'none') FD.p = ''; render() } if (e.target.id === 'fdp') { FD.p = e.target.value; render() } if (e.target.id === 'fdf') { FD.from = e.target.value; if (FD.to && FD.to < FD.from) FD.to = FD.from; render() } if (e.target.id === 'fdt') { FD.to = e.target.value; render() } if (e.target.dataset && e.target.dataset.dist != null) { const k = e.target.dataset.dist; e.target.checked ? DISTF.add(k) : DISTF.delete(k); DOPEN = true; render() } if (e.target.id === 'perd') { PER = e.target.value ? 'd:' + e.target.value : '7'; render() } });
 $('outBtn').onclick = async () => { await fetch('/api/logout', {method: 'POST', credentials: 'same-origin'}).catch(() => {}); location.replace('/') };
 $('pwBtn').onclick = async () => {
