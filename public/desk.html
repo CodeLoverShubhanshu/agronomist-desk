@@ -1354,7 +1354,7 @@ if (isObj(S.adminClear) && S.adminClear.at) { const C = S.adminClear, t = Date.p
 /* the super admin put a farmer back on a new priority list: that farmer's callbacks and undecided set before that moment are closed here (one farmer at a time) */
 if (Array.isArray(S.adminFupClear)) { let n = 0; S.adminFupClear.forEach(c => { if (!c || !c.f || !c.at) return; const t = Date.parse(c.at) || 0, day = String(c.at).slice(0, 10);
   S.newFup.forEach(x => { if (x.f !== c.f) return; const ts = /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, o = S.fup[x.id] || {}; if (o.status === 'done' || (ts && ts > t)) return; S.fup[x.id] = Object.assign({}, o, {status: 'done', cleared: c.at, why: 'Put back on a priority list'}); n++ });
-  S.undecided.forEach(u => { if (u.f !== c.f || u.closed || u.ni || (u.at && u.at > day)) return; u.closed = true; u.cleared = c.at; n++ }) }); if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
+  S.undecided.forEach(u => { if (u.f !== c.f || u.closed || (u.ni && !c.out) || (u.at && u.at > day)) return; u.closed = true; u.cleared = c.at; if (u.ni) u.reopened = c.at; n++ }) });   /* c.out: the admin put an out-of-flow farmer back in the active funnel */ if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
 /* callback rules on open: switched off → out of the flow; one open callback per farmer (the newest stays); new callbacks at most CBR.maxDays ahead */
 { let n = 0; const tsOf = x => /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, openF = S.newFup.filter(x => x.f && x.due && (S.fup[x.id] || {}).status !== 'done');
   openF.filter(x => /^switched off/i.test(String(x.reason || x.why || ''))).forEach(x => { S.fup[x.id] = Object.assign({}, S.fup[x.id], {status: 'done', cleared: 'switched off'});
