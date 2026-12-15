@@ -94,7 +94,10 @@ window.AutoFlow = (function () {
       if (d.missing && d.missing.length) h += '<details style="margin-top:6px"><summary class="sub" style="cursor:pointer"><b>Crops missing from POP data</b> · these farmers get no k value and score 0</summary><div class="afch">' + d.missing.map(function (c) { return '<span class="afy warm" style="font-weight:500">' + esc(c.t) + ' · ' + fmt(c.n) + '</span>' }).join('') + '</div></details>';
     }
     if (d.builder) h += builder(d.builder);
-    if (d.summary) h += '<div class="afk">' + d.summary.map(function (k) { return '<div><b>' + fmt(k.value) + '</b><span>' + esc(k.label) + '</span></div>' }).join('') + '</div>';
+    if (d.summary && d.summary.some(function (k) { return k.group })) {   /* grouped tiles: one row per section */
+      var groups = []; d.summary.forEach(function (k) { var g = groups.filter(function (x) { return x.name === k.group })[0]; if (!g) groups.push(g = {name: k.group, items: []}); g.items.push(k) });
+      h += groups.map(function (g) { return '<div class="sub" style="margin:12px 0 4px;font-weight:600">' + esc(g.name) + '</div><div class="afk">' + g.items.map(function (k) { return '<div><b>' + fmt(k.value) + '</b><span>' + esc(k.label) + (k.sub ? '<br><small style="opacity:.75">' + esc(k.sub) + '</small>' : '') + '</span></div>' }).join('') + '</div>' }).join('');
+    } else if (d.summary) h += '<div class="afk">' + d.summary.map(function (k) { return '<div><b>' + fmt(k.value) + '</b><span>' + esc(k.label) + '</span></div>' }).join('') + '</div>';
     if (d.filters) h += '<div class="afch">' + d.filters.map(function (f) { return '<button type="button" data-f="' + esc(f.key) + '" aria-pressed="' + (d.f === f.key) + '">' + esc(f.label) + '<b>' + fmt(f.n) + '</b></button>' }).join('') + '</div>';
     h += '<div class="afq"><input id="afq" type="search" placeholder="Search name, ID, village or crop" value="' + esc(S.q) + '">'
       + '<span class="afp"><button type="button" data-pg="-1"' + (d.offset <= 0 ? ' disabled' : '') + '>Previous</button>' + (d.total ? (d.offset + 1) + '–' + Math.min(d.offset + d.rows.length, d.total) + ' of ' + fmt(d.total) : 'No rows') + '<button type="button" data-pg="1"' + (d.offset + d.limit >= d.total ? ' disabled' : '') + '>Next</button></span></div>';
