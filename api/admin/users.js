@@ -125,6 +125,17 @@ module.exports = route(async (req, res) => {
     }
     return send(res, 200, { today, mark, agronomists: out });
   }
+  // Release chosen farmers' callbacks on one agronomist's desk (they go back to the active farmers). Uses state.adminFupClear,
+  // which the desk applies when it opens and the server keeps on every save. A copy goes to the audit log.
+  if (b.action === 'releaseFarmers') {
+    const uid = Number(b.user), fs = [...new Set((Array.isArray(b.farmers) ? b.farmers : []).map(String).filter(Boolean))];
+    if (!uid || !fs.length) return send(res, 400, { error: 'Pick an agronomist and at least one farmer.' });
+    const at = new Date().toISOString(), entries = fs.map(f => ({ f, at, by: me.name, why: String(b.why || 'Released by admin').slice(0, 120) }));
+    await query(`INSERT INTO audit_log (user_id, action, detail) VALUES ($1, 'callbacks_released', $2::jsonb)`, [me.id, JSON.stringify({ agronomist: uid, why: b.why || '', farmers: fs })]);
+    await query(`UPDATE desk_state SET state = jsonb_set(CASE WHEN jsonb_typeof(state) = 'object' THEN state ELSE '{}'::jsonb END, '{adminFupClear}',
+      (CASE WHEN jsonb_typeof(state->'adminFupClear') = 'array' THEN state->'adminFupClear' ELSE '[]'::jsonb END) || $2::jsonb), updated_at = now() WHERE user_id = $1`, [uid, JSON.stringify(entries)]);
+    return send(res, 200, { ok: true, released: fs.length });
+  }
   if (req.method === 'PATCH') {
     const id = Number(b.id);
     const { rows: found } = await query(`SELECT * FROM users WHERE id = $1`, [id]);

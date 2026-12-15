@@ -1300,13 +1300,13 @@ const NOW = new Date(), TODAY = iso(new Date(Date.UTC(NOW.getFullYear(), NOW.get
 const diff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const addDays = (s, n) => iso(new Date(Date.parse(s) + n * DAY));
 /* AI Agri Automations call flow (same numbers in lib/callback-rules.js):
-   1 lock: a callback stays with the agronomist who logged it, its date at most 7 days ahead.
+   1 lock: a callback stays with the agronomist who logged it, its date at most 4 days ahead.
    3 daily list: callbacks due come first, at most 40% of the day's target (28 of 70); the rest roll to tomorrow, oldest first.
    4 expiry: asking for a callback again a 2nd time (3rd callback in a row) or the date gone (not called within 3 days after it) lets go of the lock → active funnel.
    Undecided: back in the active funnel, to the senior agronomist (BSO), or out of the flow, by reason. Busy: next day only. Not reachable: out of the flow. */
-const CBR = {maxDays: 7, share: 0.4, maxInRow: 2, expireDays: 3};
+const CBR = {maxDays: 4, share: 0.4, maxInRow: 2, expireDays: 3};
 const UND_FUNNEL = ['Buys from local shop', 'Already sown', 'Call cut', 'Wait for next stage', 'Already bought', 'Other'], UND_SENIOR = ['Price feels high', 'Trust issue', 'Needs demo'], UND_OUT = ['No reason given', 'Not interested', 'Asked not to call', 'Not a farmer'];
-const UNR_REASONS = ['Wrong number', 'Number not in use', 'Not reachable'];
+const UNR_REASONS = ['Switched off', 'Wrong number', 'Number not in use', 'Not reachable'];
 const dt = s => new Date(s + 'T00:00:00Z');
 const fmt = s => s ? dt(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', timeZone: 'UTC'}) : '';
 const fmtHi = s => dt(s).toLocaleDateString('hi-IN', {day: 'numeric', month: 'long', timeZone: 'UTC'});
@@ -1354,7 +1354,14 @@ if (isObj(S.adminClear) && S.adminClear.at) { const C = S.adminClear, t = Date.p
 /* the super admin put a farmer back on a new priority list: that farmer's callbacks and undecided set before that moment are closed here (one farmer at a time) */
 if (Array.isArray(S.adminFupClear)) { let n = 0; S.adminFupClear.forEach(c => { if (!c || !c.f || !c.at) return; const t = Date.parse(c.at) || 0, day = String(c.at).slice(0, 10);
   S.newFup.forEach(x => { if (x.f !== c.f) return; const ts = /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, o = S.fup[x.id] || {}; if (o.status === 'done' || (ts && ts > t)) return; S.fup[x.id] = Object.assign({}, o, {status: 'done', cleared: c.at, why: 'Put back on a priority list'}); n++ });
-  S.undecided.forEach(u => { if (u.f !== c.f || u.closed || (u.at && u.at > day)) return; u.closed = true; u.cleared = c.at; n++ }) }); if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
+  S.undecided.forEach(u => { if (u.f !== c.f || u.closed || u.ni || (u.at && u.at > day)) return; u.closed = true; u.cleared = c.at; n++ }) }); if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
+/* callback rules on open: switched off → out of the flow; one open callback per farmer (the newest stays); new callbacks at most CBR.maxDays ahead */
+{ let n = 0; const tsOf = x => /^N\d+$/.test(x.id) ? +x.id.slice(1) : 0, openF = S.newFup.filter(x => x.f && x.due && (S.fup[x.id] || {}).status !== 'done');
+  openF.filter(x => /^switched off/i.test(String(x.reason || x.why || ''))).forEach(x => { S.fup[x.id] = Object.assign({}, S.fup[x.id], {status: 'done', cleared: 'switched off'});
+    if (!S.undecided.some(u => u.f === x.f && u.ni && !u.closed)) { S.undecided.forEach(u => { if (u.f === x.f) u.closed = true }); S.undecided.push({f: x.f, at: TODAY, back: null, ni: true, oof: true, note: 'Not reachable · out of the flow: Switched off', reason: 'Switched off'}) } n++ });
+  const newest = new Map(); openF.filter(x => (S.fup[x.id] || {}).status !== 'done').forEach(x => { const k = newest.get(x.f); if (!k || tsOf(x) > tsOf(k)) newest.set(x.f, x) });
+  openF.forEach(x => { if ((S.fup[x.id] || {}).status === 'done' || newest.get(x.f) === x) return; S.fup[x.id] = Object.assign({}, S.fup[x.id], {status: 'done', cleared: 'duplicate'}); n++ });
+  if (n) window.__BOOT.adminCleared = (window.__BOOT.adminCleared || 0) + n }
 S.uploads = S.uploads.filter(u => u.id && Array.isArray(u.rows) && Array.isArray(u.farmers)); S.log = S.log.filter(x => x.f && x.d); S.newOrders = S.newOrders.filter(x => x.id && x.f && Array.isArray(x.items));
 [...S.log, ...(OPS.LOG || [])].forEach(l => { if (l.out === 'Resolved') { const ord = /^Order .* edited/.test(l.note || ''); l.ch = 'Note'; l.out = ord ? 'Order edited' : 'Details updated'; l.topic = ord ? 'Order' : 'Farmer details' } });   /* no "Resolved": detail edits are notes, not calls */
 /* One order ID = one order. An exact copy saved twice is dropped; a different order that reused an ID gets the next free ID (nothing is lost). */
@@ -3558,7 +3565,7 @@ function saveOutcome() {
     msg = 'Callback no. ' + (cbRow + 1) + ' in a row: ' + f.short + ' goes back to the active farmers funnel and is not locked to you any more' }
   else if (o.kind === 'callback') { const ntf = !!(o.cbNotify && o.cbTime); if (ntf) askNotifyPermission();
     const needT = o.need.length ? 'Needs: ' + o.need.map(x => x.p + (x.n > 1 ? ' × ' + x.n : '')).join(', ') : '';
-    S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: o.cbDate, time: o.cbTime || '', why: (o.cbWhy || o.topic || 'Call back') + (needT ? ' · ' + needT : ''), reason: o.topic, by: 'Agronomist'}, ntf ? {notify: true} : {}, o.need.length ? {need: o.need.map(x => ({p: x.p, n: x.n}))} : {}));
+    closeFups(f.id); S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: o.cbDate, time: o.cbTime || '', why: (o.cbWhy || o.topic || 'Call back') + (needT ? ' · ' + needT : ''), reason: o.topic, by: 'Agronomist'}, ntf ? {notify: true} : {}, o.need.length ? {need: o.need.map(x => ({p: x.p, n: x.n}))} : {}));
     if (o.need.length) { const bk = S.basket[f.id] = S.basket[f.id] || {}; o.need.forEach(x => { bk[x.p] = Math.max(bk[x.p] || 0, x.n) }) }
     note = o.topic + (note ? ': ' + note : '') + (needT ? ' · ' + needT : '') + ' · Callback ' + fmt(o.cbDate) + (o.cbTime ? ', ' + o.cbTime : ''); msg = 'Callback set for ' + (o.cbDate === TODAY ? 'today' : fmt(o.cbDate)) + (o.cbTime ? ', ' + o.cbTime : '') + (o.cbNotify && o.cbTime ? ' · reminder on' : '') }
   const notInt = o.kind === 'undecided' && UND_OUT.includes(o.topic), senior = o.kind === 'undecided' && UND_SENIOR.includes(o.topic);
@@ -3580,6 +3587,8 @@ function backToQueue() {
   const nx = callQueue().find(z => z.st !== 'done'); if (nx) QSEL = nx.f.id; render(); window.scrollTo(0, y);
 }
 /* Busy: the farmer was busy or did not pick up; the call is scheduled again today or 1-3 days later, at a chosen time */
+/* one open callback per farmer: a new one closes the older ones */
+const closeFups = fid => S.newFup.forEach(x => { if (x.f === fid && (S.fup[x.id] || {}).status !== 'done') S.fup[x.id] = Object.assign({}, S.fup[x.id], {status: 'done', replaced: true}) });
 const BUSY_WHY = ["Didn't pick up", 'Not connected', 'Busy, asked to call later', 'Call cut / network issue'];
 const BUSY_OLD = [...BUSY_WHY, 'Switched off / not reachable'];   /* older calls were saved with this reason too */
 /* quick remarks for a call that did not connect (tap to add to the remark box) */
@@ -3628,7 +3637,7 @@ function busySave() {
   if (o.bNotify) askNotifyPermission();
   addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: why + ' · call again ' + (day === TODAY ? 'today' : fmt(day)) + ' ' + o.bTime + (rem ? ' · Remark: ' + rem : ''), sec: callSecs(f.id)});
   if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'});
-  S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: day, time: o.bTime, why: why + ': ' + (o.fu ? o.fu.why : o.purpose || 'call again') + (rem ? ' · Remark: ' + rem : ''), reason: why, by: 'Agronomist'}, o.bNotify ? {notify: true} : {}, rem ? {remark: rem} : {}));
+  closeFups(f.id); S.newFup.push(Object.assign({id: 'N' + Date.now(), f: f.id, due: day, time: o.bTime, why: why + ': ' + (o.fu ? o.fu.why : o.purpose || 'call again') + (rem ? ' · Remark: ' + rem : ''), reason: why, by: 'Agronomist'}, o.bNotify ? {notify: true} : {}, rem ? {remark: rem} : {}));
   save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); const lsb = S.log[S.log.length - 1]; toast(`${f.short}: ${why.toLowerCase()} · call again ${day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day)} at ${o.bTime}${o.bNotify ? ' · reminder on' : ''}${lsb && lsb.sec ? ' · call time ' + talk(lsb.sec) : ''}`);
 }
 function niSave() {
@@ -3695,7 +3704,7 @@ document.addEventListener('click', ev => {
   if (a === 'fmoveopen') { OPEN_FORM = {kind: 'move', id}; return rerender() }
   if (a === 'fdone') { const x = allFup().find(z => z.id === id); S.fup[id] = Object.assign(S.fup[id] || {}, {status: 'done'});
     addLog({f: x.f, ch: $('fd-ch').value, topic: 'Follow-up', out: $('fd-out').value, note: $('fd-note').value || x.why});
-    const nx = $('fd-next').value; if (nx) S.newFup.push({id: 'N' + Date.now(), f: x.f, due: nx, why: $('fd-note').value || 'Follow-up after: ' + x.why, by: 'Agronomist'});
+    const nx = $('fd-next').value; if (nx) closeFups(x.f), S.newFup.push({id: 'N' + Date.now(), f: x.f, due: nx, why: $('fd-note').value || 'Follow-up after: ' + x.why, by: 'Agronomist'});
     OPEN_FORM = null; save(); toast('Follow-up closed and logged'); return rerender() }
   if (a === 'fmove') { const x = allFup().find(z => z.id === id), d = $('fm-date').value; if (!d) return toast('Pick a new date'); if (d > addDays(TODAY, CBR.maxDays)) return toast('A callback can be at most ' + CBR.maxDays + ' days ahead');
     S.fup[id] = Object.assign(S.fup[id] || {}, {due: d, moved: (x.moved || 0) + 1, lastWhy: $('fm-why').value}); OPEN_FORM = null; save(); toast('Moved to ' + fmt(d)); return rerender() }
@@ -3876,7 +3885,7 @@ document.addEventListener('click', ev => {
     OPEN_FORM = null; save(); toast('Cattle entry saved'); return rerender() }
   if (a === 'lgsave') { const note = $('lg-note').value.trim(); if (!note) return toast('Write what was decided');
     addLog({f: id, ch: $('lg-ch').value, topic: $('lg-topic').value, out: $('lg-out').value, note});
-    const nx = $('lg-next').value; if (nx) S.newFup.push({id: 'N' + Date.now(), f: id, due: nx, why: note, by: 'Agronomist'});
+    const nx = $('lg-next').value; if (nx) closeFups(id), S.newFup.push({id: 'N' + Date.now(), f: id, due: nx, why: note, by: 'Agronomist'});
     save(); toast(nx ? 'Saved, follow-up set for ' + fmt(nx) : 'Saved'); return rerender() }
   if (a === 'rate') { S.rating[id] = Object.assign(S.rating[id] || {}, {[t.dataset.k]: +t.dataset.v}); save(); return rerender() }
   if (a === 'rconfirm') { S.rating[id] = Object.assign(S.rating[id] || {}, {by: $('rt-senior').value, confirmed: true, on: TODAY}); save(); toast('Rating confirmed'); return rerender() }
