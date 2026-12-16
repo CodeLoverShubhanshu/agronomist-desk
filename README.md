@@ -88,6 +88,11 @@ sowing date in the uploaded list create the POP.
 - **Not connected**: busy / no answer → next day only (no same-day reschedule), try 2–3 times; not reachable (wrong number, number not in use) → out of the flow.
 - Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
 
+## Active funnel API
+`GET /api/active-funnel` with header `x-api-key: <ACTIVE_FUNNEL_API_KEY>` (set in Vercel). Optional: `district` (Barabanki by default, `all` for every
+district), `limit` (500, at most 1000), `offset`. Each row: `crop`, `land_acres`, `crop_type`, `sowing_date`, `total_duration_days` (sowing to the end of the last POP stage),
+`expiry_date` (sowing date + duration). Unknown values are `null`. No names, phones or ids. Change the key in Vercel and redeploy to cut off the old one.
+
 ## Files
 ```
 public/index.html   sign-in page
