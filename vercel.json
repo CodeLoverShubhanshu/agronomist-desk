@@ -6,6 +6,10 @@
     "api/**/*.js": {
       "maxDuration": 15,
       "includeFiles": "lib/pending-lists.enc"
+    },
+    "api/admin/autoflow.js": {
+      "maxDuration": 60,
+      "includeFiles": "lib/pending-lists.enc"
     }
   },
   "headers": [
