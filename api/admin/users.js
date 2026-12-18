@@ -104,6 +104,10 @@ module.exports = route(async (req, res) => {
     await audit(me.id, 'order_restored', { user: uid, id: o.id, f: o.f });
     return send(res, 200, { ok: true });
   }
+  if (b.action === 'clientErrors') {   // pages the desk could not draw, newest first (last 14 days)
+    const { rows } = await query(`SELECT a.at, u.name, a.detail FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.action = 'client_error' AND a.at > now() - interval '14 days' ORDER BY a.at DESC LIMIT 500`);
+    return send(res, 200, { errors: rows.map(r => Object.assign({ at: r.at, name: r.name || '' }, r.detail || {})) });
+  }
   if (b.action === 'clearedLog') {
     const { rows } = await query(`SELECT at, detail FROM audit_log WHERE action = 'queue_cleared' ORDER BY at DESC LIMIT 200`);
     return send(res, 200, { clears: rows.map(r => ({ at: r.at, agronomist: r.detail && r.detail.agronomist, name: r.detail && r.detail.name, types: r.detail && r.detail.mark && r.detail.mark.types, items: (r.detail && r.detail.items) || [] })) });

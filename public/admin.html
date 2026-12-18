@@ -116,7 +116,6 @@ details.danger{border-top:1px dashed var(--line);padding-top:10px}details.danger
   <main id="view"><div class="load">Loading agronomist data…</div></main>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
-<script src="chat.js"></script>
 <script src="auto-flow.js"></script>
 <script>
 'use strict';
@@ -148,7 +147,7 @@ let FD = {k: 'call', p: '', from: '', to: ''};   // Farmers date filter: k = 'ca
 let DISTF = new Set(), DOPEN = false;   // Farmers: districts picked (empty = all, '-' = not known); DOPEN keeps the list open while ticking
 const distKey = d => String(d || '').trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 let DATA = null, USERS = [], VIEW = 'overview', PER = 'today', AG = '', Q = '', OUTF = '', EDIT = null, NEWU = false, MSG = null;
-const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['chat', 'Team chat'], ['team', 'Agronomists']];
+const TABS = [['overview', 'Overview'], ['calls', 'Calls'], ['orders', 'Orders'], ['farmers', 'Farmers'], ['lists', 'Call lists'], ['callbacks', 'Callbacks'], ['team', 'Agronomists']];
 const inPer = d => { if (!d) return false; d = String(d).slice(0, 10); if (PER === 'all') return true; if (PER === 'today') return d === TODAY; if (PER.startsWith('d:')) return d === PER.slice(2); return d > addDays(TODAY, -Number(PER)) && d <= TODAY };
 const perLabel = () => PER.startsWith('d:') ? 'on ' + new Date(PER.slice(2) + 'T00:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : ({today: 'today', '7': 'last 7 days', '30': 'last 30 days', all: 'all time'})[PER];
 const AGS = () => (DATA ? DATA.agronomists : []);
@@ -520,7 +519,7 @@ function userForm(u) {
 function vTeam() {
   const A = USERS.filter(u => u.role === 'agronomist'), ad = USERS.filter(u => u.role === 'admin');
   return `<div class="head"><div><h1>Agronomists and logins</h1><p>${A.filter(u => u.active).length} active agronomist logins · each sees only their own desk</p></div>
-   <button class="btn" type="button" data-newu>Add agronomist</button></div>
+   <div style="display:flex;gap:8px"><button class="btn ghost" type="button" data-errlog>Desk errors (CSV)</button><button class="btn" type="button" data-newu>Add agronomist</button></div></div>
   ${MSG ? `<p class="note ${MSG[0]}" style="margin-top:12px">${MSG[1]}</p>` : ''}
   ${NEWU ? `<section class="card" style="margin-top:14px"><h2>New agronomist login</h2><p class="rm" style="margin:2px 0 10px">Share the username and password with the agronomist. They sign in at this same web address.</p>${userForm(null)}</section>` : ''}
   <div class="ucards" style="margin-top:14px">${A.map(u => { const a = agById(u.id), s = a ? stats(a) : null; return `<section class="card uc">
@@ -654,6 +653,15 @@ document.addEventListener('click', async e => {
       const blob = new Blob(['\ufeff' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
       const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `gramik-all-callbacks-undecided-pending-${TODAY}.csv`; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove() }, 500);
       toast(R.length + ' rows · ' + j.agronomists.filter(a => a.items.length).length + ' agronomists') } catch (x) { toast(x.message) }
+    return }
+  if (t.hasAttribute('data-errlog')) {
+    try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clientErrors'})});
+      if (!j.errors.length) return toast('No desk errors in the last 14 days');
+      const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v };
+      const H = ['When', 'Agronomist', 'Page', 'Error', 'Farmer', 'Crop', 'Form', 'Stack'], R = j.errors.map(e => [new Date(e.at).toLocaleString('en-IN'), e.name, e.view, e.msg, e.farmer, e.crop, e.form, e.stack]);
+      const blob = new Blob(['\ufeff' + [H, ...R].map(r => r.map(q).join(',')).join('\n')], {type: 'text/csv;charset=utf-8'});
+      const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `gramik-desk-errors-${TODAY}.csv`; document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove() }, 500);
+      toast(R.length + ' desk errors') } catch (x) { toast(x.message) }
     return }
   if (t.hasAttribute('data-clrlog')) {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearedLog'})});
