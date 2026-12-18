@@ -513,7 +513,7 @@ function userForm(u) {
     <label class="field">Phone<input name="phone" value="${esc(u ? u.phone : '')}" inputmode="tel"></label>
     <label class="field">Orders / month target<input name="t_orders" type="number" min="0" value="${esc(t.orders || '')}"></label>
     <label class="field">Revenue / month target (₹)<input name="t_revenue" type="number" min="0" value="${esc(t.revenue || '')}"></label>
-    <label class="field">${u ? 'New password (leave empty to keep)' : 'Password (8+ characters)'}<input name="password" type="text" autocomplete="new-password" ${u ? '' : 'required minlength="8"'} placeholder="${u ? '' : 'they can change it later'}"></label>
+    <label class="field">${u ? 'New password (leave empty to keep)' : 'Password (8+ characters)'}<span style="display:flex;gap:6px"><input name="password" type="text" autocomplete="new-password" ${u ? '' : 'required minlength="8"'} placeholder="${u ? '' : 'they can change it later'}" style="flex:1;min-width:0"><button class="btn ghost" type="button" data-genpw title="Make a strong password">Generate</button></span></label>
     <div class="acts" style="grid-column:1/-1"><button class="btn" type="submit">${u ? 'Save changes' : 'Create login'}</button><button class="btn ghost" type="button" data-cancel>Cancel</button></div>
   </form>`;
 }
@@ -667,6 +667,10 @@ document.addEventListener('click', async e => {
     try { const j = await api('/api/admin/users', {method: 'PATCH', body: JSON.stringify({action: 'clearQueue', ids, types: [...CLR.types]})}); const n = j.agronomists.reduce((s, a) => s + a.items.length, 0);
       CLR.done = `Cleared ${n} (${[...CLR.types].map(t => t.toLowerCase() + 's').join(', ')}) from ${j.agronomists.map(a => esc(a.name)).join(', ')}. Their desks show this the next time they open or refresh.`; CLR.prev = null; CLR.sel = new Set() } catch (x) { toast(x.message) }
     CLR.busy = false; return render() }
+  if (t.hasAttribute('data-genpw')) {   /* a strong password made in this browser: 10 characters, no look-alikes (0/O, 1/l/I) */
+    const A = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = new Uint32Array(10); crypto.getRandomValues(r);
+    const pw = Array.from(r, n => A[n % A.length]).join(''), inp = t.closest('label').querySelector('input[name="password"]'); if (inp) { inp.value = pw; inp.focus(); inp.select() }
+    return }
   if (t.hasAttribute('data-newu')) { NEWU = true; EDIT = null; MSG = null; return render() }
   if (t.hasAttribute('data-cancel')) { NEWU = false; EDIT = null; return render() }
   if (t.dataset.edit) { EDIT = Number(t.dataset.edit); NEWU = false; MSG = null; return render() }
