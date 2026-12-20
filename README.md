@@ -90,7 +90,9 @@ sowing date in the uploaded list create the POP.
   takes them off its call lists), then one more try at ×0.4. A recent order still holds the farmer back after a call that did not connect. The busy form suggests the
   next try at another time of day (around the hour the farmer picked up before, else the other half of the day); Call outcomes shows the share picked up by time of day.
   Not reachable (wrong number, number not in use) → out of the flow.
-- **Crop names**: the priority engine also matches crop names with extra words ("Hybrid Paddy", "Paddy Basmati", "Arhar Dal") and crop names in Hindi (धान, गेहूं).
+- **Crop names**: the priority engine also matches crop names with extra words ("Hybrid Paddy", "Paddy Basmati", "Arhar Dal"), crop names in Hindi (धान, गेहूं), local
+  names for every POP crop (gehu, sarso, nenua, bhutta, kakdi …) and small spelling mistakes ("Whaet", "Tomatto"; shown under Rows to check as "read as … (spelling)").
+  Common crops that are not in the POP data (chana, barley, mango, palak …) are never guessed as another crop.
   Farmers whose crop is missing or not in the POP data are counted on the Priority box as "No crop / crop not in POP (not tiered)", so the tiers add up to the scored total.
 - Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
 
