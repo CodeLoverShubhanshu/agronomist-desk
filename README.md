@@ -85,7 +85,13 @@ sowing date in the uploaded list create the POP.
   for a callback again a 2nd time (3rd callback in a row), or the date gone (not called within 3 days after it), lets go of the lock → active funnel.
 - **Undecided**: back in the active funnel (buys from local shop, already sown, call cut, wait for next stage, already bought), to the senior agronomist / BSO
   (price feels high, trust issue, needs demo), or out of the flow (no reason given, not interested, asked not to call, not a farmer).
-- **Not connected**: busy / no answer → next day only (no same-day reschedule), try 2–3 times; not reachable (wrong number, number not in use) → out of the flow.
+- **Not connected**: busy / no answer → next day only (no same-day reschedule). Missed calls in a row are counted across every desk (same phone): after the 1st the farmer
+  waits 1 day and scores ×0.7, after the 2nd waits 2 days and scores ×0.4, the 3rd moves them to WhatsApp for 14 days by itself (the desk books no callback and
+  takes them off its call lists), then one more try at ×0.4. A recent order still holds the farmer back after a call that did not connect. The busy form suggests the
+  next try at another time of day (around the hour the farmer picked up before, else the other half of the day); Call outcomes shows the share picked up by time of day.
+  Not reachable (wrong number, number not in use) → out of the flow.
+- **Crop names**: the priority engine also matches crop names with extra words ("Hybrid Paddy", "Paddy Basmati", "Arhar Dal") and crop names in Hindi (धान, गेहूं).
+  Farmers whose crop is missing or not in the POP data are counted on the Priority box as "No crop / crop not in POP (not tiered)", so the tiers add up to the scored total.
 - Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
 
 ## Active funnel API

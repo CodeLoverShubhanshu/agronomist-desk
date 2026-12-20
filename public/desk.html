@@ -1304,6 +1304,18 @@ const addDays = (s, n) => iso(new Date(Date.parse(s) + n * DAY));
    4 expiry: asking for a callback again a 2nd time (3rd callback in a row) or the date gone (not called within 3 days after it) lets go of the lock → active funnel.
    Undecided: back in the active funnel, to the senior agronomist (BSO), or out of the flow, by reason. Busy: next day only. Not reachable: out of the flow. */
 const CBR = {maxDays: 4, share: 0.4, maxInRow: 2, expireDays: 3};
+/* missed calls (busy / no answer) in a row: the 3rd moves the farmer to WhatsApp for 14 days by itself (same numbers as z in lib/priority-core.js) */
+const MISS = {max: 3, rest: 14};
+const missRun = fid => { const L = S.log.filter(l => l.f === fid && ['Call', 'Visit'].includes(l.ch)); let n = 0; for (let i = L.length - 1; i >= 0 && L[i].out === 'Not reachable' && !/out of the flow/.test(L[i].note || ''); i--) n++; return n };
+const missResting = fid => S.undecided.some(u => u.f === fid && u.miss && !u.closed && u.back > TODAY);
+/* 3rd missed call in a row: no callback is booked; the farmer leaves the call queue and comes back on the call loop after MISS.rest days */
+function missRest(f, n) { const back = addDays(TODAY, MISS.rest); closeFups(f.id); S.undecided.forEach(u => { if (u.f === f.id) u.closed = true });
+  S.undecided.push({f: f.id, at: TODAY, back, miss: true, note: n + ' missed calls in a row · WhatsApp, call again ' + fmt(back), reason: 'Missed calls'}); return back }
+/* next try at another time of day: when the farmer picked up before, around that hour; else the other half of the day */
+function missTime(f, L) { const ok = S.log.filter(l => l.f === f.id && ['Call', 'Visit'].includes(l.ch) && l.out !== 'Not reachable' && l.hr != null).pop(), h = new Date().getHours();
+  const hl = x => (x % 12 || 12) + (x < 12 ? ' AM' : ' PM');
+  const want = ok ? {from: ok.hr * 60, why: 'picked up around ' + hl(+ok.hr) + ' last time'} : h < 12 ? {from: 16 * 60, why: 'this try was in the morning, so the evening'} : h >= 16 ? {from: 0, to: 12 * 60, why: 'this try was in the evening, so the morning'} : {from: 17 * 60, why: 'this try was in the afternoon, so the evening'};
+  const t = L.find(t => tmin(t) >= want.from && (!want.to || tmin(t) < want.to)); return t ? {t, why: want.why} : null }
 const UND_FUNNEL = ['Buys from local shop', 'Already sown', 'Call cut', 'Wait for next stage', 'Already bought', 'Other'], UND_SENIOR = ['Price feels high', 'Trust issue', 'Needs demo'], UND_OUT = ['No reason given', 'Not interested', 'Asked not to call', 'Not a farmer'];
 const UNR_REASONS = ['Switched off', 'Wrong number', 'Number not in use', 'Not reachable'];
 const dt = s => new Date(s + 'T00:00:00Z');
@@ -1848,7 +1860,7 @@ function tileList(k, ctx) {
   if (k === 'fu') { const L = allFup().filter(x => x.due <= TODAY);
     return head('Callbacks due', L.filter(x => x.due < TODAY).length + ' overdue · ' + L.filter(x => x.due === TODAY).length + ' due today', ['Due', 'Farmer', 'Why', 'Set by', ''],
       L.map(x => { const f = FM[x.f], late = x.due < TODAY; return `<tr class="qrow" data-act="qsel" data-id="${f.id}" tabindex="0"><td>${chip(late ? 'solid' : 'warm', late ? (-diff(TODAY, x.due)) + 'd overdue' : x.time || 'Today')}</td><td>${who(f)}</td><td>${esc(x.why)}</td><td class="rm">${esc(x.by)}</td><td class="n"><button class="btn ghost sm" data-act="resch" data-id="${x.id}">Reschedule</button> <button class="btn sm" data-act="qsel" data-id="${f.id}">Open brief</button></td></tr>` }), 'No follow-ups due. Well done.') }
-  if (k === 'und') { const L = S.undecided.filter(u => !u.closed && !u.ni && u.back > TODAY && FM[u.f]);
+  if (k === 'und') { const L = S.undecided.filter(u => !u.closed && !u.ni && !u.miss && u.back > TODAY && FM[u.f]);
     return head('Undecided farmers', 'Closed for now · they come back into the call queue on the date shown', ['Back in queue', 'Farmer', 'Note', 'Undecided on'],
       L.map(u => `<tr class="qrow" data-act="qsel" data-id="${u.f}" tabindex="0"><td>${chip('mute', fmt(u.back))}</td><td>${who(FM[u.f])}</td><td>${esc(u.note || u.why || '')}</td><td class="rm">${fmt(u.at)}</td></tr>`), 'No undecided farmers right now.') }
   if (k === 'cb') { const L = ctx.cbs;
@@ -1905,9 +1917,9 @@ function callQueue() {
     put(f, {pri: late || x.time ? 'high' : 'med', st: 'callback', status: 'Callback', sub: x.time ? x.time : late ? n + (n === 1 ? ' day' : ' days') + ' overdue' : 'Today', late, purpose: x.why, fu: x}) });
   const calledSince = (fid, d) => S.log.some(l => l.f === fid && l.d >= d && l.d < TODAY && ['Call', 'Visit'].includes(l.ch) && l.out !== 'Not reachable');
   S.undecided.filter(u => !u.ni && u.back && u.back <= TODAY && !u.closed).forEach(u => { const f = FM[u.f]; if (!f || calledSince(u.f, u.back) || (later.has(u.f) && !rows.has(u.f))) return;
-    put(f, {pri: 'med', st: 'list', status: 'From list', up: 'Call loop', sub: 'Undecided on ' + fmt(u.at), purpose: (u.senior ? 'Senior agronomist (BSO) check · ' : '') + 'Undecided last time' + (u.note ? ': ' + u.note : '') + '. Ask again.'}) });
+    put(f, {pri: 'med', st: 'list', status: 'From list', up: 'Call loop', sub: u.miss ? 'Missed calls · ' + fmt(u.at) : 'Undecided on ' + fmt(u.at), purpose: u.miss ? 'Back after ' + MISS.rest + ' days on WhatsApp (' + u.note + '). Try a different time of day.' : (u.senior ? 'Senior agronomist (BSO) check · ' : '') + 'Undecided last time' + (u.note ? ': ' + u.note : '') + '. Ask again.'}) });
   const notInt = new Set(S.undecided.filter(u => u.ni && !u.closed).map(u => u.f)); /* Not interested: never back in the queue, also not from a later list */
-  S.uploads.filter(u => !u.removed && !u.info).forEach(u => u.rows.forEach(x => { const f = FM[x.fid]; if (!f || notInt.has(x.fid) || calledSince(x.fid, u.at.slice(0, 10)) || (later.has(x.fid) && !rows.has(x.fid))) return;
+  S.uploads.filter(u => !u.removed && !u.info).forEach(u => u.rows.forEach(x => { const f = FM[x.fid]; if (!f || notInt.has(x.fid) || missResting(x.fid) || calledSince(x.fid, u.at.slice(0, 10)) || (later.has(x.fid) && !rows.has(x.fid))) return;
     const ex = rows.get(f.id); if (ex) { if (ex.st !== 'done') { ex.up = ex.up || u.name; if (x.pri === 'high') ex.pri = 'high' } return }
     put(f, {pri: x.pri || 'med', priTxt: x.priTxt || '', priShow: x.priTxt || (upHasPri(u) ? {high: 'High', med: 'Medium', low: 'Low'}[x.pri || 'med'] : ''), st: 'list', status: 'From list', up: u.name, upDay: locDay(u.at), sub: u.seeded ? '' : u.name, needPop: !f.pop.ok, purpose: x.reason || x.problem || (f.pop.ok ? 'From uploaded list: ' + u.name : 'Fill crop details on the call: ' + f.pop.missing.join(', '))}) }));
   const last = f => { const L = logsOf(f.id)[0], H = histOf(f)[0], d = [L && L.d, H && H.date].filter(Boolean).sort().pop(); return d ? (d === TODAY ? 'Today' : diff(d, TODAY) === 1 ? 'Yesterday' : diff(d, TODAY) + ' days ago') : 'New farmer' };
@@ -2035,7 +2047,7 @@ function vToday() {
     <div class="qbar" role="img" aria-label="${con} connected, ${nc} not connected, ${left} remaining of ${T}"><i style="width:${pct(con)}%"></i><i class="nc" style="width:${pct(nc)}%"></i></div>
     <div class="qkeys"><span><i class="k cur"></i>Connected ${con}</span><span><i class="k nc"></i>Not connected ${nc}</span><span><i class="k future"></i>Remaining ${left}</span></div></div>
    <div class="qks5">${kt('Connected', con, (done ? Math.round(con / done * 100) : 0) + '% connect rate', '', 'con')}${kt('Pending calls', open.length, open.filter(r => r.pri === 'high').length + ' high priority', 'w', 'pend')}${kt('Orders from calls', ordN, rupee(ordV) + ' booked', 'g', 'ord')}
-     ${kt('Callbacks due', fu.length, fu.filter(x => x.due < TODAY).length + ' overdue' + (cbs.length ? ' · next ' + cbs[0].time : ''), 'b', 'fu')}${kt('Undecided', S.undecided.filter(u => !u.closed && !u.ni && u.back > TODAY).length, 'back in the queue later', 'u', 'und')}${kt('Avg talk time', tc.avg ? mmss(tc.avg) : '–', 'Goal 3–6 min · tap for each call', '', 'talk')}</div>
+     ${kt('Callbacks due', fu.length, fu.filter(x => x.due < TODAY).length + ' overdue' + (cbs.length ? ' · next ' + cbs[0].time : ''), 'b', 'fu')}${kt('Undecided', S.undecided.filter(u => !u.closed && !u.ni && !u.miss && u.back > TODAY).length, 'back in the queue later', 'u', 'und')}${kt('Avg talk time', tc.avg ? mmss(tc.avg) : '–', 'Goal 3–6 min · tap for each call', '', 'talk')}</div>
    ${QK ? tileList(QK, {ms, cbs}) : ''}</section>
   <div class="qcols"><section class="card qc qmain"><div class="qch qqh"><div><h2>Call queue</h2><div class="rm">Farmers from your call lists and your callbacks. Tap a farmer to open the call brief.</div></div>
      <div class="qtabs" role="tablist">${TABS.map(([k, l, c]) => `<button class="qtb" role="tab" type="button" data-act="qtab" data-k="${k}" aria-selected="${QTAB === k}">${l} · ${c}</button>`).join('')}</div></div>
@@ -3518,7 +3530,7 @@ function renderOutcome() {
   const modes = `<div class="omodes" role="tablist" aria-label="Was the farmer reached">${[['nc', 'Not connected', 'Busy, no answer, or not interested'], ['c', 'Connected', 'Order, callback or undecided']].map(([k, l, d]) => `<button type="button" role="tab" class="omode ${k}" data-act="omode" data-k="${k}" aria-selected="${o.mode === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>`;
   const head = `<div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(fullPh(f.phone))}</span><h3>Call outcome</h3></div><button class="btn ghost sm" data-act="ocancel">Back to call</button></div>`;
   if (o.mode !== 'c') {
-    const NCK = [['busy', 'Busy / no answer', 'Call again from tomorrow · try 2–3 times'], ['unr', 'Not reachable', 'Wrong number or number not in use · out of the flow'], ['ni', 'Not interested', 'Closed · will not come back into the call queue']];
+    const NCK = [['busy', 'Busy / no answer', 'Call again from tomorrow · the 3rd miss in a row moves the farmer to WhatsApp for 14 days'], ['unr', 'Not reachable', 'Wrong number or number not in use · out of the flow'], ['ni', 'Not interested', 'Closed · will not come back into the call queue']];
     const NIL = o.nck === 'unr' ? UNR_REASONS : NI_REASONS; if (o.nck !== 'busy' && !NIL.includes(o.niWhy)) o.niWhy = NIL[0];
     el.innerHTML = `<div class="upin">${head}${modes}
      <section class="osec"><div class="okinds nck" role="radiogroup" aria-label="Not connected">${NCK.map(([k, l, d]) => `<button type="button" role="radio" class="okind ${k}" data-act="onck" data-k="${k}" aria-checked="${o.nck === k}"><b>${l}</b><span>${d}</span></button>`).join('')}</div></section>
@@ -3608,31 +3620,38 @@ function cbTimes(o) {
 }
 function busyPanel(o, f) {
   const {day, L} = busySlots(o.bDay), taken = new Map(); o.bDay = day; allFup().filter(x => x.due === day && x.time && x.f !== f.id).forEach(x => taken.set(x.time, (taken.get(x.time) || 0) + 1));
-  if (!o.bTime || !L.includes(o.bTime)) o.bTime = L.find(t => !taken.has(t)) || L[0];
+  if (!o.bTime || !L.includes(o.bTime)) { const sg = missTime(f, L); o.bTime = (sg && sg.t) || L.find(t => !taken.has(t)) || L[0] }
   if (o.bNotify == null) o.bNotify = true;
   const when = (day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day));
   return `<div class="upin"><div class="uph"><div><span class="lbl2 g">Call with ${esc(f.short)} · ${esc(fullPh(f.phone))}</span><h3>Busy · call again later</h3></div><button class="btn ghost sm" data-act="obusyback">Back</button></div>${busyBody(o, f)}</div>`;
 }
 function busyBody(o, f) {
   const {day, L} = busySlots(o.bDay), taken = new Map(); o.bDay = day; allFup().filter(x => x.due === day && x.time && x.f !== f.id).forEach(x => taken.set(x.time, (taken.get(x.time) || 0) + 1));
-  if (!o.bTime || !L.includes(o.bTime)) o.bTime = L.find(t => !taken.has(t)) || L[0];
+  if (!o.bTime || !L.includes(o.bTime)) { const sg = missTime(f, L); o.bTime = (sg && sg.t) || L.find(t => !taken.has(t)) || L[0] }
   if (o.bNotify == null) o.bNotify = true;
   const when = (day === TODAY ? 'today' : day === addDays(TODAY, 1) ? 'tomorrow' : fmt(day));
+  const sug = missTime(f, L), run = missRun(f.id), last = run + 1 >= MISS.max;
   return `<section class="osec"><h4>What happened</h4><div class="chips bwhy">${BUSY_WHY.map(w => `<button type="button" class="chipb" data-act="obwhy" data-k="${esc(w)}" aria-pressed="${o.bWhy === w}">${esc(w)}</button>`).join('')}</div>
    <label class="field" style="margin-top:8px"><span>Remark <span class="muted" style="font-weight:400">optional</span></span><textarea id="o-brem" rows="2" maxlength="200" placeholder="e.g. Wife picked up, said call after 5 PM">${esc(o.bRem || '')}</textarea></label>
    <div class="chips bwhy" style="margin-top:6px">${BUSY_REM.map(w => `<button type="button" class="chipb" data-act="obrem" data-k="${esc(w)}">${esc(w)}</button>`).join('')}</div></section>
    <section class="osec"><h4>Call again on</h4>
     <div class="bdays">${busyDays().map(d => `<button type="button" class="bt bd" data-act="obday" data-k="${d}" aria-pressed="${day === d}">${busyDayLbl(d)}<small>${wkd(d)} ${fmt(d)}</small></button>`).join('')}</div>
-    <p class="rm" style="margin:6px 0 0">Not the same day: the next try is from tomorrow. Try 2–3 times${(() => { let n = 0; const L = S.log.filter(l => l.f === f.id && ['Call', 'Visit'].includes(l.ch)); for (let i = L.length - 1; i >= 0 && L[i].out === 'Not reachable'; i--) n++; return n ? ' · ' + n + ' missed in a row so far' + (n >= 2 ? '; if this one fails too, mark Not reachable' : '') : '' })()}.</p>
+    <p class="rm" style="margin:6px 0 0">Not the same day: the next try is from tomorrow${run ? ' · ' + run + ' missed in a row before this one' : ''}.${last ? ` <b>This is missed call ${run + 1} in a row: ${esc(f.short)} moves to WhatsApp and comes back on the call loop in ${MISS.rest} days. No callback is booked.</b>` : ''}</p>
+    ${sug && !last ? `<p class="rm" style="margin:4px 0 0">Suggested time: ${esc(sug.t)} (${esc(sug.why)}).</p>` : ''}
     <h4 style="margin-top:6px">At</h4>
     <div class="btimes">${L.map(t => `<button type="button" class="bt" data-act="obtime" data-k="${t}" aria-pressed="${o.bTime === t}">${t}${taken.get(t) ? `<small>${taken.get(t)} booked</small>` : ''}</button>`).join('')}</div>
     <label class="ck ntf"><input type="checkbox" id="o-bnotify"${o.bNotify ? ' checked' : ''}> Notify me at ${esc(o.bTime)} ${when} (a reminder pops up on the desk)</label>
     <p class="rm" style="margin:4px 0 0">${f.short} stays in the call queue as a callback at the time you pick. No rating needed.</p></section>
-   <div class="acts"><button class="btn" data-act="obsave">Schedule call ${when} at ${esc(o.bTime)}</button></div>`;
+   <div class="acts"><button class="btn" data-act="obsave">${last ? 'Save · move to WhatsApp for ' + MISS.rest + ' days' : 'Schedule call ' + when + ' at ' + esc(o.bTime)}</button></div>`;
 }
 function busySave() {
   const o = OUT, f = FM[o.fid], {day} = busySlots(o.bDay), why = o.bWhy || BUSY_WHY[0], nb = $('o-bnotify'); if (nb) o.bNotify = nb.checked;
   const br = $('o-brem'); if (br) o.bRem = br.value; const rem = String(o.bRem || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  const n = missRun(f.id) + 1;
+  if (n >= MISS.max) { const back = addDays(TODAY, MISS.rest);
+    addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: why + ' · ' + n + ' missed calls in a row · WhatsApp, call again ' + fmt(back) + (rem ? ' · Remark: ' + rem : ''), sec: callSecs(f.id)});
+    if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'}); missRest(f, n);
+    save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); toast(`${f.short}: ${n} missed calls in a row · moved to WhatsApp, back on the call loop ${fmt(back)}`); return }
   if (o.bNotify) askNotifyPermission();
   addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: why + ' · call again ' + (day === TODAY ? 'today' : fmt(day)) + ' ' + o.bTime + (rem ? ' · Remark: ' + rem : ''), sec: callSecs(f.id)});
   if (o.fu) S.fup[o.fu.id] = Object.assign(S.fup[o.fu.id] || {}, {status: 'done'});
@@ -3650,8 +3669,10 @@ function niSave() {
   toast(f.short + ': ' + (unr ? 'out of the flow' : 'closed as not interested') + ' (' + why.toLowerCase() + ')' + (ls && ls.sec ? ' · call time ' + talk(ls.sec) : ''));
 }
 function noAnswer() {
-  const f = FM[OUT.fid]; addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: "Didn't pick up", sec: callSecs(f.id)});
-  save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); const lsn = S.log[S.log.length - 1]; toast(f.short + " didn't pick up · stays in the call queue" + (lsn && lsn.sec ? ' · call time ' + talk(lsn.sec) : ''));
+  const f = FM[OUT.fid], n = missRun(f.id) + 1, back = addDays(TODAY, MISS.rest), rest = n >= MISS.max;
+  addLog({f: f.id, ch: 'Call', topic: 'Other', out: 'Not reachable', note: "Didn't pick up" + (rest ? ' · ' + n + ' missed calls in a row · WhatsApp, call again ' + fmt(back) : ''), sec: callSecs(f.id)});
+  if (rest) { if (OUT.fu) S.fup[OUT.fu.id] = Object.assign(S.fup[OUT.fu.id] || {}, {status: 'done'}); missRest(f, n) }
+  save(); OUT = null; CALLING = null; renderOutcome(); backToQueue(); const lsn = S.log[S.log.length - 1]; toast(f.short + (rest ? ': ' + n + ' missed calls in a row · moved to WhatsApp, back on the call loop ' + fmt(back) : " didn't pick up · stays in the call queue") + (lsn && lsn.sec ? ' · call time ' + talk(lsn.sec) : ''));
 }
 /* ================= After calls: where each call ended up ================= */
 function vAfter() {
@@ -3992,7 +4013,7 @@ function deskReport() {
     orders,
     uploads: S.uploads.filter(u => !u.seeded && !u.info).map(u => ({id: u.id, name: u.name, at: u.at, rows: u.rows.length, counts: u.counts || {}, removed: !!u.removed, by: u.by && u.by.role === 'admin' ? 'admin' : 'agronomist', source: u.source || '', fids: u.rows.map(x => x.fid)})),
     followups: fu.map(x => ({f: x.f, name: nm(x.f), phone: ph(x.f), due: x.due, time: x.time || '', why: x.why || ''})),
-    undecided: S.undecided.filter(u => !u.closed).map(u => ({f: u.f, name: nm(u.f), at: u.at, back: u.back, ni: !!u.ni, note: u.note || ''})),
+    undecided: S.undecided.filter(u => !u.closed && !u.miss).map(u => ({f: u.f, name: nm(u.f), at: u.at, back: u.back, ni: !!u.ni, note: u.note || ''})),
     pops: popFills(),
     queue: {total: Q.length, pending: Q.filter(r => r.st !== 'done').length, done: Q.filter(r => r.st === 'done').length, high: Q.filter(r => r.st !== 'done' && r.pri === 'high').length,
       needPop: Q.filter(r => r.st !== 'done' && r.f && !r.f.pop.ok).length,
