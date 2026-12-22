@@ -29,3 +29,11 @@ C8,Others,Upload dates written as text (5-Nov-2026) or as plain numbers in CSV b
 C9,Others,"Upload ignores onboarding date, last-call-connected and missed-attempts columns",New-farmer boost never applies,public/auto-flow.js COLS,"Fixed (live)",Done
 C10,Others,WhatsApp sending is not connected,WhatsApp box is a list only,-,Open,Medium
 C11,Others,"Crops missing from POP data (Chana, Barley, Mango and others)",Those farmers cannot be scored,lib/pop.json,Data task (needs stage sheets),High
+C12,Others,"1,774 farmers (28%) are on 2 to 6 agronomists' desks at once",Several agronomists can call the same farmer; ownership unclear,Desk lists / admin uploads,Open (22 Dec sheet has a Recommended owner column),High
+C13,Others,Hindi text saved with broken encoding before it reaches the desk (e.g. à¤°à¤µà¤¿),Names and crops unreadable,Source sheets / export tool,Open (repaired in the 22 Dec sheet),Low
+C14,Priority logic,"Crop column holds values that are not crops (All Crops, No crop on record, Buffalo, ???, Rabi, Pioneer)",Read as an unknown crop instead of no crop,lib/priority-core.js scoreFarmer,Fixed (branch),Done
+C15,Priority logic,Land size 0 (1079 farmers) or an Excel date like 1899 (29 farmers),1899 acres got the top land score,lib/priority-core.js scoreFarmer,Fixed (branch),Done
+C16,Priority logic,"New onboard farmers counted as new from their upload date (2,846 farmers got R=7) - introduced by the A7/C9 fix",Inflated repeat-buyer score,lib/autoflow.js onboard rows,Fixed (branch),Done
+C17,Others,"302 farmers' crop is over (paddy sown Jun-Jul, mint Mar-Apr): no POP stage ahead",Score 0 until their next crop is recorded,Crop data,Open (needs next crop + sowing date),High
+C18,Others,"Source column holds list file names and tags (List: ...csv, No_POP_Active, DESK_CLUSTER1) for 862 farmers; 4,587 have no real source",S score is a guess for 72% of farmers,Source sheets,Open (needs onboarding source),Medium
+C19,Others,"3,656 farmers (57%) have no sowing date and 2,931 (46%) no crop",Cannot be scored: the main reason only 84 are Call first,Crop data,Open (Bolna AI call / next call),High
