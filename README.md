@@ -96,6 +96,11 @@ sowing date in the uploaded list create the POP.
   The "Scored" line on the Priority box says how many farmers have no crop or a crop not in the POP data (they are not in the tiers).
 - Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
 
+## Download the farmer list
+AI Agri Automations → **Download farmer list (CSV)** under "Farmers in the flow": every farmer in the flow for the district picked at the top (a farmer on two desks once),
+with 37 columns: ID, name, full phone, village, district, crop, variety, sowing date, land, crop type, source, where they come from, desks, where now and why, last call and its
+result, missed calls in a row, orders, priority, tier, stage now / next, T, L, S, R, z and the checks. Super admin only (`/api/admin/autoflow?op=export&district=`).
+
 ## How active farmers are scored
 - **Crop type**: from the sheet; when it is blank, from the crop (paddy, wheat, maize, millets, mustard, pulses, oilseeds, cotton, sugarcane, mint, foxnut, cumin → Normal;
   apple, banana → Fruit; the rest Vegetable). Shown under Rows to check as "read as … from the crop".

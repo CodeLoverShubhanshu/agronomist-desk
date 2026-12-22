@@ -73,7 +73,8 @@ window.AutoFlow = (function () {
     var K = [['b', 'Farmers in the flow', s.farmers, fmt(s.onDesks) + ' on agronomist desks (a farmer on 2 desks counts once)'], ['g', 'Active funnel', s.active, pc(s.active, s.farmers) + ' of farmers · ' + fmt(s.undecided) + ' undecided back'],
       ['v', 'Callbacks locked', s.callback, fmt(s.dueToday) + ' due today · ' + fmt(s.rolled) + ' roll over'], ['w', 'Senior check (BSO)', s.senior, 'price, trust or demo'],
       ['r', 'Out of flow (closed)', s.out, fmt(s.notInterested) + ' not interested · ' + fmt(s.notReachable) + ' not reachable'], ['g', 'Farmers who ordered', s.ordered, fmt(flow.boxes.orders) + ' orders ' + perLabel()]];
-    return '<div class="kpis" style="margin:12px 0 4px">' + K.map(function (k) { return '<div class="kpi ' + k[0] + '"><span>' + k[1] + '</span><b class="num">' + fmt(k[2]) + '</b><small>' + esc(k[3]) + '</small></div>' }).join('') + '</div>';
+    return '<div class="kpis" style="margin:12px 0 4px">' + K.map(function (k) { return '<div class="kpi ' + k[0] + '"><span>' + k[1] + '</span><b class="num">' + fmt(k[2]) + '</b><small>' + esc(k[3]) + '</small></div>' }).join('') + '</div>'
+      + '<div class="afq" style="margin:2px 0 6px"><a class="afb" href="/api/admin/autoflow?op=export&district=' + encodeURIComponent(S.dist) + '" download>Download farmer list (CSV)</a><span class="sub">All ' + fmt(s.farmers) + ' farmers in the flow' + (S.dist ? ' in ' + esc(S.dist) : '') + ', every column: crop, land, source, desks, where now, last call, orders, priority and tier.</span></div>';
   }
   function detail() {
     var d = data; if (!d) return '<p class="afh sub">Loading…</p>';
