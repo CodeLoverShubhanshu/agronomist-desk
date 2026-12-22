@@ -2,11 +2,11 @@ ID,Group,Problem,Effect,Where in code,Status,Priority
 A1,Priority logic,A failed call cancelled the 7-day hold after an order,Recent buyers got called again,lib/priority-core.js zScore,Fixed,Done
 A2,Priority logic,A failed call cancelled the 3-day hold after a call,Same-day retries of farmers who did not pick up,lib/priority-core.js zScore,Fixed,Done
 A3,Priority logic,The missed-call limit was switched off,Unreachable farmers listed every day,lib/autoflow.js line 9,Fixed,Done
-A4,Priority logic,Farmers who exist only on a desk are scored as vegetable crops (crop type not passed),Wheat and paddy farmers get higher land scores than they should,lib/autoflow.js desk farmers,Open,Medium
-A5,Priority logic,Desk farmers' source is read wrongly (the list name is used as source),Every desk farmer scores S=6; the check message wrongly says 5,lib/autoflow.js desk farmers; lib/priority-core.js scoreFarmer,Open,Low
+A4,Priority logic,Farmers who exist only on a desk are scored as vegetable crops (crop type not passed),Wheat and paddy farmers get higher land scores than they should,lib/autoflow.js desk farmers,"Fixed (branch, not live yet)",Done
+A5,Priority logic,Desk farmers' source is read wrongly (the list name is used as source),Every desk farmer scores S=6; the check message wrongly says 5,lib/autoflow.js desk farmers; lib/priority-core.js scoreFarmer,"Fixed (branch, not live yet)",Done
 A6,Priority logic,Rs 0 and cancelled orders count as orders,Wrong 7-day holds and a higher repeat-buyer score (R),lib/autoflow.js orders; public/desk.html createOrder,Open (new),High
-A7,Priority logic,Order count takes the larger of desk and sheet counts and counts all time,Repeat-buyer score (R) too low or too old,lib/autoflow.js scoring,Open,Medium
-A8,Priority logic,"""Already bought"" or ""buys from local shop"" gets no hold",Farmer called again within days,lib/priority-core.js zScore; lib/autoflow.js lanes,Open,Medium
+A7,Priority logic,Order count takes the larger of desk and sheet counts and counts all time,Repeat-buyer score (R) too low or too old,lib/autoflow.js scoring,"Fixed (branch, not live yet)",Done
+A8,Priority logic,"""Already bought"" or ""buys from local shop"" gets no hold",Farmer called again within days,lib/priority-core.js zScore; lib/autoflow.js lanes,"Fixed (branch, not live yet)",Done
 A9,Priority logic,Next stage more than 14 days away gives a maximum score of 20,Good buyers can never be Call first early,lib/priority-core.js DEFAULT_CFG.t,Your decision,Decide
 A10,Priority logic,"2,809 farmers have no crop or a crop not in the POP data",Not scored at all,lib/priority-core.js cropKeys; lib/pop.json,Matching fixed; rest needs data,High
 A11,Priority logic (list building),Lists ignore the call target (900 farmers became 450 per agronomist),Main reason 29% of Call first farmers were never called,lib/autoflow.js buildPlan,Open,High
@@ -21,11 +21,11 @@ B7,Desk,3rd missed call goes to WhatsApp automatically and a better time is sugg
 C1,Orders report,Call first to orders counts any later order with no time limit and no call needed,Conversion overstated,lib/autoflow.js NODES.priority,Open,High
 C2,Orders report,A farmer on two desks is counted twice with the order value doubled,Order value and conversion doubled,lib/autoflow.js NODES.priority,Open,High
 C3,Orders report,Orders placed earlier on the list day count as list results,Conversion overstated,lib/autoflow.js NODES.priority,Open,Medium
-C4,Orders report,"The desk marks orders made during a call (fromCall) but the report does not use it",Orders not linked to the call,lib/autoflow.js NODES.priority,Open,Medium
+C4,Orders report,The desk marks orders made during a call (fromCall) but the report does not use it,Orders not linked to the call,lib/autoflow.js NODES.priority,Open,Medium
 C5,Orders report,Orders whose farmer is not on that desk's farmer list are dropped (rare: only removed farmers),A few orders missing,lib/autoflow.js line 91,Open,Low
 C6,Others,Order status is never updated from the service team or order system,Cancelled or returned orders still count,No connection to order system,Open (needs order export or connection),High
 C7,Others,"Orders from app, stores or WhatsApp only arrive with the active list upload",Farmers who just bought elsewhere get called,Active farmer list upload,Open (upload more often or connect order system),Medium
-C8,Others,Upload dates written as text (5-Nov-2026) or as plain numbers in CSV become blank,Blank sowing date = priority 0; blank last order = no hold,lib/autoflow.js cleanRow / toISO,Open,Medium
-C9,Others,"Upload ignores onboarding date, last-call-connected and missed-attempts columns",New-farmer boost never applies,public/auto-flow.js COLS,Open,Low
+C8,Others,Upload dates written as text (5-Nov-2026) or as plain numbers in CSV become blank,Blank sowing date = priority 0; blank last order = no hold,lib/autoflow.js cleanRow / toISO,"Fixed (branch, not live yet)",Done
+C9,Others,"Upload ignores onboarding date, last-call-connected and missed-attempts columns",New-farmer boost never applies,public/auto-flow.js COLS,"Fixed (branch, not live yet)",Done
 C10,Others,WhatsApp sending is not connected,WhatsApp box is a list only,-,Open,Medium
 C11,Others,"Crops missing from POP data (Chana, Barley, Mango and others)",Those farmers cannot be scored,lib/pop.json,Data task (needs stage sheets),High
