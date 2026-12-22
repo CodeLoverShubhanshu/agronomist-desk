@@ -204,7 +204,9 @@ window.AutoFlow = (function () {
     village: ['village', 'villagename', 'gaon'], district: ['district', 'districtname'], crop: ['crop', 'cropname'], variety: ['variety', 'cropvariety', 'seedvariety'],
     dos: ['dos', 'cropdos', 'dateofsowing', 'sowingdate', 'cropsowingdate'], land: ['landsize', 'landsizeacre', 'landsizeacres', 'landsizeinacres', 'landacres', 'land', 'acres', 'acre'],
     source: ['source', 'sourcetype', 'onboardingtag', 'onboardingsource', 'ordersource', 'tag'], croptype: ['croptype'], lastcalled: ['lastcalled', 'lastcalldate', 'lastcalledon'],
-    lastorder: ['lastordercalldate', 'lastordercall', 'lastorderdate', 'lastorder', 'lastorderon', 'lastordereddate'], orders: ['noofordersinthewindow', 'noofordersinwindow', 'ordersinwindow', 'ordersinthewindow', 'totalorders', 'nooforders', 'orders']};
+    lastorder: ['lastordercalldate', 'lastordercall', 'lastorderdate', 'lastorder', 'lastorderon', 'lastordereddate'], orders: ['noofordersinthewindow', 'noofordersinwindow', 'ordersinwindow', 'ordersinthewindow', 'totalorders', 'nooforders', 'orders'],
+    onb: ['daysafteronboarding', 'daysonboarded', 'onboardingdays', 'daysonboard', 'daysafteronboard'], onbdate: ['onboardedat', 'onboardingdate', 'onboardeddate', 'dateofonboarding', 'onboardedon'],
+    connected: ['lastcallconnected', 'callconnected', 'connected', 'lastcallstatus', 'callstatus'], missed: ['missedattempts', 'missedattemptssincelastconnect', 'missedcalls', 'unansweredcalls', 'attemptssinceconnect']};
   var normH = function (h) { return String(h).toLowerCase().replace(/[^a-z0-9]/g, '') };
   function mapRows(t) {
     var Hd = t.header.map(normH), ix = {};

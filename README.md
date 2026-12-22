@@ -96,6 +96,16 @@ sowing date in the uploaded list create the POP.
   The "Scored" line on the Priority box says how many farmers have no crop or a crop not in the POP data (they are not in the tiers).
 - Old callbacks are not deleted: callbacks past their date simply stop showing in the queue (lock off).
 
+## How active farmers are scored
+- **Crop type**: from the sheet; when it is blank, from the crop (paddy, wheat, maize, millets, mustard, pulses, oilseeds, cotton, sugarcane, mint, foxnut, cumin → Normal;
+  apple, banana → Fruit; the rest Vegetable). Shown under Rows to check as "read as … from the crop".
+- **Source**: from the sheet (BSO, Referral, Bolna, Agronomist). A farmer only on a desk has no source (scored as Other), except farmers the agronomist added by hand (Agronomist).
+- **Orders**: the sheet's order count plus desk orders placed after the sheet was uploaded (earlier desk orders are already in the sheet). Cancelled and returned orders do not count.
+- **Last call**: whichever is newer, the desk's last call or the sheet's last-called date, with its result (connected, missed calls in a row).
+- **New farmer**: onboarding date or days after onboarding from the sheet; new onboard farmers count from the day they were uploaded.
+- **Bought elsewhere**: "Already bought" or "Buys from local shop" on a call holds the farmer back 7 days, like an order.
+- **Upload dates**: 2026-11-05, 05/11/2026, 5-Nov-2026, 5 Nov 2026, Nov 5, 2026 and Excel day numbers are read (day before month).
+
 ## Active funnel API
 `GET /api/active-funnel` with header `x-api-key: <ACTIVE_FUNNEL_API_KEY>` (set in Vercel). Optional: `district` (Barabanki by default, `all` for every
 district), `limit` (500, at most 1000), `offset`. Each row: `crop`, `land_acres`, `crop_type`, `sowing_date`, `total_duration_days` (sowing to the end of the last POP stage),
