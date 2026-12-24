@@ -152,7 +152,7 @@ window.AutoFlow = (function () {
   function draw() {
     if (!root) return;
     var keepQ = document.activeElement && document.activeElement.id === 'afq', pos = keepQ ? document.activeElement.selectionStart : 0;
-    root.innerHTML = '<div class="af"><div class="card"><div class="afh"><h2>AI Agri Automations</h2><span class="sub">' + (flow ? (S.dist ? esc(S.dist) + ' farmers' : 'All districts') + ' · ' + esc(perLabel()) + ' · live, refreshes every minute · ' + new Date().toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Loading…') + '</span><span class="sp"></span>'
+    root.innerHTML = '<div class="af"><div class="card"><div class="afh"><h2>AI Agri Automations</h2><span class="sub">' + (flow ? (S.dist ? esc(S.dist) + ' farmers' : 'All districts') + ' · ' + esc(perLabel()) + ' · refreshes every 5 minutes while you use this page · ' + new Date().toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Loading…') + '</span><span class="sp"></span>'
       + '<a class="afb ghost" href="/flow" target="_blank" rel="noopener" style="text-decoration:none">Animated version</a><button class="afb" id="afref" type="button"' + (busy ? ' disabled' : '') + '>Refresh</button></div>'
       + controls() + kpis()
       + (msg ? '<p style="margin:8px 0 0;color:' + G + '">' + esc(msg) + '</p>' : '') + '<p class="sub" style="margin:6px 0 8px;color:' + MUTED + '">Click any box to see the farmers behind it. Active farmers and New onboard farmers take an upload. Nothing on the agronomist desks is changed from here.</p>' + svg() + '</div><div class="card" id="afdetail">' + detail() + '</div></div>';
@@ -250,12 +250,18 @@ window.AutoFlow = (function () {
     if (e.target.id === 'afday' && e.target.value) { S.per = 'd:' + e.target.value; S.offset = 0; return reload() }
   }
   function onInput(e) { if (e.target.id === 'afq' && root && root.contains(e.target)) { S.q = e.target.value; S.offset = 0; clearTimeout(qTimer); qTimer = setTimeout(loadNode, 350) } }
-  var bound = false;
+  var bound = false, lastAct = Date.now(), lastAuto = Date.now(), EVERY = 5 * 60e3, IDLE = 10 * 60e3;
+  // refreshes by itself every 5 minutes, only while the tab is in view and used in the last 10 minutes; it catches up when you come back
+  function auto() {
+    if (!root || !document.body.contains(root) || busy || S.planBusy || document.hidden || Date.now() - lastAct > IDLE || Date.now() - lastAuto < EVERY) return;
+    lastAuto = Date.now(); loadFlow(); if (!S.q && S.node !== 'today') loadNode();
+  }
+  function onAct() { lastAct = Date.now() }
   return {
     mount: function (el) {
-      css(); root = el; if (!bound) { document.addEventListener('click', onClick); document.addEventListener('keydown', onKey); document.addEventListener('input', onInput); document.addEventListener('change', onChange); bound = true }
+      css(); root = el; if (!bound) { document.addEventListener('click', onClick); document.addEventListener('keydown', onKey); document.addEventListener('input', onInput); document.addEventListener('change', onChange); ['pointerdown', 'keydown', 'wheel'].forEach(function (ev) { document.addEventListener(ev, onAct, {passive: true}) }); document.addEventListener('visibilitychange', function () { if (!document.hidden) { onAct(); auto() } }); bound = true }
       draw(); if (!flow) loadFlow(); if (!data) loadNode();
-      clearInterval(timer); timer = setInterval(function () { if (root && document.body.contains(root) && !busy && !S.planBusy) { loadFlow(); if (!S.q && S.node !== 'today') loadNode() } }, 60000);
+      clearInterval(timer); timer = setInterval(auto, 30000);
     },
     unmount: function () { root = null; clearInterval(timer) }
   };
